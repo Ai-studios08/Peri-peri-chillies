@@ -40,7 +40,7 @@ export default function ReservationTermsPage() {
               1. Instant confirmation vs. booking requests
             </h2>
             <p>
-              Standard online table bookings up to {policy.maxOnlinePartySize} guests are confirmed automatically only when live table inventory and instant confirmation are enabled by the cafe. Otherwise — and for all celebrations, larger parties, WhatsApp enquiries, or custom arrangements — your submission is saved as a <strong>pending request</strong> until confirmed by {businessConfig.fullName}.
+              When instant booking is enabled, eligible online parties of {policy.minPartySize} to {policy.maxOnlinePartySize} can reserve a free table immediately. {policy.allowCelebrationInstant ? 'Celebrations without custom arrangements may also qualify.' : 'Celebrations require staff review.'} A <strong>pending request</strong> still needs confirmation from the café. Sending a WhatsApp message alone does not confirm a table.
             </p>
           </section>
 
@@ -66,7 +66,7 @@ export default function ReservationTermsPage() {
               <Link href="/reservations/receipt" className="font-semibold text-chilli underline">
                 guest receipt
               </Link>{' '}
-              up to {policy.cancellationCutoffMin} minutes before arrival. After that window, please call{' '}
+              while pending. For confirmed tables, make changes more than {policy.cancellationCutoffMin} minutes before arrival. After that window, please call{' '}
               <a href={`tel:${settings.phoneE164}`} className="font-semibold text-chilli underline">
                 {settings.phoneDisplay}
               </a>

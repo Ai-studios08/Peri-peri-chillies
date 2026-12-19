@@ -93,7 +93,8 @@ async function smtpCommand(
   socket.write(`${command}\r\n`);
   const reply = await readSmtpReply(socket);
   if (!reply.startsWith(expectedPrefix)) {
-    throw new Error(`SMTP error for ${command.split(' ')[0]}: ${reply.trim().slice(0, 120)}`);
+    // AUTH continuations contain credentials. Never persist commands or remote text.
+    throw new Error('SMTP command rejected');
   }
   return reply;
 }
@@ -114,6 +115,9 @@ async function sendViaSmtp(mail: OutgoingEmail): Promise<EmailSendResult> {
     return { ok: false, provider: 'smtp', error: 'SMTP_HOST or EMAIL_FROM not configured.' };
   }
 
+  if (!useTls && process.env.SMTP_STARTTLS === 'false' && (user || pass || process.env.NODE_ENV === 'production')) {
+    return { ok: false, provider: 'smtp', error: 'SMTP requires TLS.' };
+  }
   let socket: net.Socket | tls.TLSSocket | null = null;
   try {
     socket = useTls
@@ -167,11 +171,11 @@ async function sendViaSmtp(mail: OutgoingEmail): Promise<EmailSendResult> {
 
     await smtpCommand(socket, 'QUIT', '221').catch(() => undefined);
     return { ok: true, provider: 'smtp' };
-  } catch (error) {
+  } catch {
     return {
       ok: false,
       provider: 'smtp',
-      error: error instanceof Error ? error.message : 'SMTP send failed',
+      error: 'SMTP delivery failed. Check TLS, credentials and the provider delivery log.',
     };
   } finally {
     if (socket) {
@@ -193,7 +197,7 @@ export async function sendEmail(
   }
 
   if (canUseLocalMailbox()) {
-    const resetMatch = /https?:\/\/\S+\/reset-password\?token=[^\s]+/.exec(mail.text);
+    const resetMatch = /https?:\/\/\S+\/reset-password[?#]token=[^\s]+/.exec(mail.text);
     const wrote = writeLocalMailbox({
       to: mail.to,
       subject: mail.subject,

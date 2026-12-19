@@ -1,5 +1,6 @@
 'use client';
 
+import { normalizeIndianPhone } from '@/lib/validation';
 import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import {
@@ -53,7 +54,12 @@ function makeKey(): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
     return crypto.randomUUID();
   }
-  return `cel-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+  // randomUUID requires a secure context, getRandomValues also works on LAN previews.
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  bytes[6] = (bytes[6] & 15) | 64;
+  bytes[8] = (bytes[8] & 63) | 128;
+  const hex = Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
+  return [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16), hex.slice(16, 20), hex.slice(20)].join('-');
 }
 
 export function CelebrationForm({
@@ -84,40 +90,50 @@ export function CelebrationForm({
   const [errors, setErrors] = useState<ValidationErrors>({});
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const hasArrangements = Boolean(arrangements.trim());
   const [copied, setCopied] = useState(false);
   const [receipt, setReceipt] = useState<ReceiptData | null>(null);
   const idemRef = useRef<string>(makeKey());
 
-  const loadSlots = useCallback(async (targetDate: string, guestCount: string) => {
+  const loadSlots = useCallback(async (targetDate: string, guestCount: string, signal: AbortSignal) => {
     setLoadingSlots(true);
     try {
       const g = Math.min(100, Math.max(1, Number.parseInt(guestCount, 10) || 8));
       const res = await fetch(
-        `/api/availability?date=${encodeURIComponent(targetDate)}&guests=${g}&kind=celebration&hasArrangements=true`,
-        { cache: 'no-store' },
+        `/api/availability?date=${encodeURIComponent(targetDate)}&guests=${g}&kind=celebration&hasArrangements=${hasArrangements}`,
+        { cache: 'no-store', signal },
       );
-      if (!res.ok) return;
+      if (signal.aborted) return;
+      if (!res.ok) throw new Error('Availability failed');
       const data = (await res.json()) as { slots: AvailabilitySlot[] };
+      if (signal.aborted) return;
       setSlots(data.slots);
       setTime((prev) =>
         prev && data.slots.some((s) => s.time === prev && s.mode !== 'none')
           ? prev
           : data.slots.find((s) => s.mode !== 'none')?.time ?? '',
       );
+    } catch {
+      if (signal.aborted) return;
+      setSlots([]);
+      setTime('');
     } finally {
-      setLoadingSlots(false);
+      if (!signal.aborted) setLoadingSlots(false);
     }
-  }, []);
+  }, [hasArrangements]);
 
   useEffect(() => {
-    loadSlots(date, guests);
+    const controller = new AbortController();
+    setLoadingSlots(true);
+    const timer = setTimeout(() => loadSlots(date, guests, controller.signal), 150);
+    return () => { clearTimeout(timer); controller.abort(); };
   }, [date, guests, loadSlots]);
 
   const previewText = useMemo(() => {
     if (channel !== 'whatsapp') return null;
     const slotLabel = slots.find((s) => s.time === time)?.label || time || '7:00 PM';
-    const digits = phoneDigits.replace(/\D/g, '');
-    const normalized = digits.length === 10 && /^[6-9]/.test(digits) ? `+91${digits}` : '+919999999999';
+    const normalized = normalizeIndianPhone(phoneDigits);
+    if (!normalized || !time) return null;
     try {
       return formatCelebrationMessage({
         name: name.trim() || 'Your Name',
@@ -195,10 +211,14 @@ export function CelebrationForm({
             <p className="font-mono text-xs font-bold text-coffee">Reference: {receipt.referenceCode}</p>
             <h2 className="font-display mt-1 text-2xl font-bold text-charcoal">{receipt.statusHeadline}</h2>
             <p className="mt-1 text-sm text-muted">
-              Celebration requests remain pending until the cafe confirms space, setup, and timing.
+              {receipt.status === 'confirmed' ? 'Your table is confirmed. Contact us for special arrangements.' : 'The café will review space, setup and timing. Keep your reference.'}
             </p>
           </div>
         </div>
+        <details className="text-sm">
+          <summary className="cursor-pointer py-2 font-semibold">View or copy the saved message</summary>
+          <pre className="whitespace-pre-wrap break-words font-body">{receipt.message}</pre>
+        </details>
         <div className="flex flex-wrap gap-3">
           <Link
             href={receipt.linkedToAccount ? '/account' : '/reservations/receipt'}
@@ -220,7 +240,8 @@ export function CelebrationForm({
           <button
             type="button"
             onClick={async () => {
-              await navigator.clipboard.writeText(receipt.message).catch(() => undefined);
+              try { await navigator.clipboard.writeText(receipt.message); }
+              catch { setCopied(false); return; }
               setCopied(true);
               setTimeout(() => setCopied(false), 2000);
             }}
@@ -386,6 +407,7 @@ export function CelebrationForm({
               <option key={s.time} value={s.time}>{s.label} IST</option>
             ))}
           </select>
+          {!loadingSlots && !time && <p role="status" className="text-sm text-chilli">No times available. Try another day or call the café.</p>}
           {errors.time && <p className="mt-1 text-xs text-chilli">{errors.time}</p>}
         </div>
         <div>
@@ -444,13 +466,13 @@ export function CelebrationForm({
       <div className="flex flex-wrap gap-3">
         <button
           type="submit"
-          disabled={saving || !time}
+          disabled={saving || loadingSlots || !date || !time}
           className={`inline-flex min-h-[46px] items-center gap-2 rounded-xl px-6 py-2.5 text-sm font-bold text-warm-white disabled:opacity-60 ${
             channel === 'whatsapp' ? 'bg-whatsapp hover:bg-whatsapp-dark' : 'bg-chilli hover:bg-chilli-dark'
           }`}
         >
           {saving && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
-          <span>{channel === 'whatsapp' ? 'Save & Open WhatsApp' : 'Send celebration enquiry'}</span>
+          <span>{channel === 'whatsapp' ? 'Save WhatsApp request' : 'Send celebration enquiry'}</span>
         </button>
         <a
           href={`tel:${phoneE164}`}

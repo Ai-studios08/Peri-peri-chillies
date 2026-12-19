@@ -121,6 +121,8 @@ export function GuestReceiptView({
       }
       setData((prev) => ({ ...prev, reservation: payload.reservation! }));
       setCancelOpen(false);
+    } catch {
+      setError('Refresh your receipt to check the latest status.');
     } finally {
       setBusy(false);
     }
@@ -145,8 +147,13 @@ export function GuestReceiptView({
         setError(payload.error || 'Could not reschedule. Your original booking is unchanged.');
         return;
       }
-      setData((prev) => ({ ...prev, reservation: payload.reservation! }));
+      // Rebuild the handoff with the committed time and current destination.
+      setData({ reservation: payload.reservation, whatsappUrl: null, message: '' });
       setReschedOpen(false);
+      const refreshed = await fetch('/api/reservations/receipt', { cache: 'no-store' });
+      if (refreshed.ok) setData(await refreshed.json());
+    } catch {
+      setError('Refresh your receipt to check the latest booking time.');
     } finally {
       setBusy(false);
     }
@@ -208,7 +215,7 @@ export function GuestReceiptView({
             Cancel booking
           </button>
         )}
-        {data.whatsappUrl && (
+        {(r.status === 'pending' || r.status === 'confirmed') && data.whatsappUrl && (
           <a
             href={data.whatsappUrl}
             target="_blank"
@@ -222,7 +229,8 @@ export function GuestReceiptView({
         <button
           type="button"
           onClick={async () => {
-            await navigator.clipboard.writeText(data.message).catch(() => undefined);
+            try { await navigator.clipboard.writeText(data.message); }
+            catch { setError('Copy unavailable. Select the message below.'); return; }
             setCopied(true);
             setTimeout(() => setCopied(false), 2000);
           }}
@@ -233,10 +241,14 @@ export function GuestReceiptView({
         </button>
       </div>
 
+      <details className="text-sm">
+        <summary className="cursor-pointer py-2 font-semibold">Message summary</summary>
+        <pre className="whitespace-pre-wrap break-words font-body">{data.message}</pre>
+      </details>
       {reschedOpen && (
         <form onSubmit={handleReschedule} className="grid gap-3 rounded-xl border border-border bg-cream/40 p-4 sm:grid-cols-3">
-          <input type="date" min={getTodayKolkataDateString()} value={reschedDate} onChange={(e) => setReschedDate(e.target.value)} className="min-h-[42px] rounded-lg border border-border bg-warm-white px-3 text-sm" required />
-          <input type="time" value={reschedTime} onChange={(e) => setReschedTime(e.target.value)} className="min-h-[42px] rounded-lg border border-border bg-warm-white px-3 text-sm" required />
+          <input aria-label="New date in Lucknow" type="date" min={getTodayKolkataDateString()} value={reschedDate} onChange={(e) => setReschedDate(e.target.value)} className="min-h-[42px] rounded-lg border border-border bg-warm-white px-3 text-sm" required />
+          <input aria-label="New arrival time in Lucknow" type="time" value={reschedTime} onChange={(e) => setReschedTime(e.target.value)} className="min-h-[42px] rounded-lg border border-border bg-warm-white px-3 text-sm" required />
           <button type="submit" disabled={busy} className="min-h-[42px] rounded-lg bg-chilli px-4 text-sm font-bold text-warm-white disabled:opacity-60">
             Save new time
           </button>

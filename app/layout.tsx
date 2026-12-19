@@ -17,21 +17,21 @@ import { FloatingWhatsApp } from '@/components/layout/FloatingWhatsApp';
 
 const bricolage = Bricolage_Grotesque({
   subsets: ['latin'],
-  weight: ['500', '600', '700', '800'],
+  weight: 'variable',
   variable: '--font-bricolage',
   display: 'swap',
 });
 
 const dmSans = DM_Sans({
   subsets: ['latin'],
-  weight: ['400', '500', '600', '700'],
+  weight: 'variable',
   variable: '--font-dm-sans',
   display: 'swap',
 });
 
 const cormorant = Cormorant_Garamond({
   subsets: ['latin'],
-  weight: ['600', '700'],
+  weight: '700',
   variable: '--font-cormorant',
   display: 'swap',
 });

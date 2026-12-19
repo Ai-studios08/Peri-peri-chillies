@@ -18,6 +18,7 @@ import {
   getTodayKolkataDateString,
   isPastKolkataDate,
   isValidDateFormat,
+  isValidTimeFormat,
   istLocalToUtcIso,
   parseTimeToMinutes,
 } from '@/lib/date-time';
@@ -246,7 +247,7 @@ export function listReservationEvents(reservationId: string): ReservationEventRe
   const db = getDb();
   const rows = db
     .prepare(
-      'SELECT * FROM reservation_events WHERE reservation_id = ? ORDER BY created_at DESC',
+      'SELECT * FROM reservation_events WHERE reservation_id = ? ORDER BY created_at DESC LIMIT 100',
     )
     .all(reservationId) as Array<Record<string, unknown>>;
   return rows.map((r) => ({
@@ -289,6 +290,22 @@ function hasUnreconciledFutureConfirmed(
   return Number(row.c) > 0;
 }
 
+// Read a day once when rendering the slot grid. Writes still recheck under BEGIN IMMEDIATE.
+function loadServiceDay(db: DatabaseSync, date: string) {
+  const nextDate = addDaysKolkata(date, 1);
+  const busy = db.prepare(`
+    SELECT reservation_id, table_id, start_utc, end_utc FROM reservation_allocations
+    WHERE status = 'active' AND start_utc < ? AND end_utc > ?
+  `).all(istLocalToUtcIso(nextDate, '00:00'), istLocalToUtcIso(date, '00:00')) as Array<{
+    reservation_id: string; table_id: string; start_utc: string; end_utc: string;
+  }>;
+  return {
+    busy, schedule: resolveEffectiveScheduleForDate(date, db),
+    activeTables: listDiningTables(db).filter(t => t.isActive),
+    combinations: listTableCombinations(db),
+  };
+}
+
 function findAvailableAllocation(
   db: DatabaseSync,
   params: {
@@ -300,12 +317,10 @@ function findAvailableAllocation(
     excludeReservationId?: string;
     preferredTableIds?: string[];
   },
+  day = loadServiceDay(db, params.dateStr),
 ): AllocationCandidate | null {
-  const schedule = resolveEffectiveScheduleForDate(params.dateStr, db);
+  const { schedule, activeTables } = day;
   if (!schedule.isOpen) return null;
-
-  const allTables = listDiningTables(db);
-  const activeTables = allTables.filter((t) => t.isActive);
   if (activeTables.length === 0) return null;
   const activeTableMap = new Map(activeTables.map((t) => [t.id, t]));
 
@@ -324,50 +339,19 @@ function findAvailableAllocation(
     }
   }
 
-  // Load overlapping active allocations
-  const busyRows = params.excludeReservationId
-    ? (db
-        .prepare(`
-          SELECT DISTINCT table_id FROM reservation_allocations
-          WHERE status = 'active'
-            AND reservation_id != ?
-            AND start_utc < ?
-            AND end_utc > ?
-        `)
-        .all(params.excludeReservationId, params.endUtc, params.startUtc) as Array<{ table_id: string }>)
-    : (db
-        .prepare(`
-          SELECT DISTINCT table_id FROM reservation_allocations
-          WHERE status = 'active'
-            AND start_utc < ?
-            AND end_utc > ?
-        `)
-        .all(params.endUtc, params.startUtc) as Array<{ table_id: string }>);
-
-  const busyTableIds = new Set(busyRows.map((r) => r.table_id));
+  const busyTableIds = new Set(day.busy.filter(row =>
+    row.reservation_id !== params.excludeReservationId &&
+    row.start_utc < params.endUtc && row.end_utc > params.startUtc
+  ).map(row => row.table_id));
   const isFree = (tableId: string) =>
     activeTableMap.has(tableId) &&
     !blockedTableIds.has(tableId) &&
     !busyTableIds.has(tableId);
 
-  // Explicit staff table selection overrides auto best-fit
-  if (params.preferredTableIds && params.preferredTableIds.length > 0) {
-    const unique = Array.from(new Set(params.preferredTableIds)).sort();
-    const allValid = unique.every(isFree);
-    if (!allValid) return null;
-    const totalCap = unique.reduce(
-      (sum, id) => sum + (activeTableMap.get(id)?.maxCapacity ?? 0),
-      0,
-    );
-    return {
-      type: unique.length === 1 ? 'table' : 'combination',
-      tableIds: unique,
-      label: unique.map((id) => activeTableMap.get(id)?.code ?? id).join('+'),
-      minCapacity: 1,
-      maxCapacity: totalCap,
-      seatingArea: 'any',
-    };
-  }
+  // Explicit selection must meet the same capacity and combination rules.
+  const requested = new Set(params.preferredTableIds);
+  const selected = (ids: string[]) =>
+    !requested.size || (ids.length === requested.size && ids.every(id => requested.has(id)));
 
   const areaMatches = (area: SeatingArea) =>
     params.seatingArea === 'any' || area === 'any' || area === params.seatingArea;
@@ -376,7 +360,7 @@ function findAvailableAllocation(
   const singleCandidates = activeTables
     .filter(
       (t) =>
-        isFree(t.id) &&
+        selected([t.id]) && isFree(t.id) &&
         params.guests >= t.minCapacity &&
         params.guests <= t.maxCapacity &&
         areaMatches(t.seatingArea),
@@ -396,7 +380,7 @@ function findAvailableAllocation(
   }
 
   // Permitted table combinations second (block if ANY member is busy/inactive/blocked)
-  const combos = listTableCombinations(db)
+  const combos = day.combinations
     .filter(
       (c) =>
         c.isActive &&
@@ -404,7 +388,7 @@ function findAvailableAllocation(
         params.guests <= c.maxCapacity &&
         areaMatches(c.seatingArea) &&
         c.memberTableIds.length >= 2 &&
-        c.memberTableIds.every(isFree),
+        selected(c.memberTableIds) && c.memberTableIds.every(isFree),
     )
     .sort((a, b) => a.maxCapacity - b.maxCapacity || a.sortOrder - b.sortOrder);
 
@@ -532,7 +516,7 @@ export function getAvailability(
       guests: params.guests,
       kind,
       isOpen: false,
-      closedReason: schedule.closedReason ?? 'Closed on this date.',
+      closedReason: 'Closed on this date.',
       inventoryConfigured,
       instantConfirmationAvailable: false,
       pendingConsumesInventory: policy.pendingConsumesInventory,
@@ -567,6 +551,7 @@ export function getAvailability(
     (policy.enforceBufferInClosing ? policy.turnoverBufferMin : 0);
   const cutoffMs = now.getTime() + policy.minNoticeMin * 60_000;
 
+  const day = loadServiceDay(db, params.date);
   const slots: AvailabilitySlotResult[] = [];
   for (let m = openMin; m <= lastArrMin; m += policy.slotIntervalMin) {
     if (m + occupiedMinutes > closeMin) {
@@ -586,7 +571,7 @@ export function getAvailability(
       continue;
     }
 
-    if (!eligibleForInstant) {
+    if (!eligibleForInstant && !(inventoryConfigured && !unreconciled && policy.pendingConsumesInventory)) {
       // Check cafe-wide blocks even in request-only mode
       const startBlk = schedule.timeBlocks.some((blk) => {
         if (blk.tableId) return false;
@@ -611,14 +596,14 @@ export function getAvailability(
       endUtc,
       guests: params.guests,
       seatingArea,
-    });
+    }, day);
     slots.push({
       time,
       label,
       startUtc,
       endUtc,
-      status: fit ? 'available' : 'unavailable',
-      mode: fit ? 'instant' : 'none',
+      status: !fit ? 'unavailable' : eligibleForInstant ? 'available' : 'request_only',
+      mode: !fit ? 'none' : eligibleForInstant ? 'instant' : 'request',
     });
   }
 
@@ -663,7 +648,12 @@ function findAlternativeDaySlots(
     const candidateDate = addDaysKolkata(fromDate, delta);
     const maxDate = addDaysKolkata(getTodayKolkataDateString(now), policy.advanceHorizonDays);
     if (candidateDate > maxDate) break;
-    const sched = resolveEffectiveScheduleForDate(candidateDate, db);
+    const day = loadServiceDay(db, candidateDate);
+    const sched = day.schedule;
+    const inventory = getCafeSettings().inventoryEnabled && day.activeTables.length > 0;
+    const needsFit = inventory && (policy.pendingConsumesInventory || (policy.allowInstantConfirmation &&
+      (kind === 'reservation' || policy.allowCelebrationInstant) &&
+      guests >= policy.minPartySize && guests <= policy.maxOnlinePartySize));
     if (!sched.isOpen) continue;
     const openMin = parseTimeToMinutes(sched.opensLocal);
     const closeMin = parseTimeToMinutes(sched.closesLocal);
@@ -681,17 +671,10 @@ function findAlternativeDaySlots(
         startUtc,
         policy.diningDurationMin + policy.turnoverBufferMin,
       );
-      const fit =
-        !getCafeSettings().inventoryEnabled ||
-        listDiningTables(db).filter((t) => t.isActive).length === 0
-          ? { type: 'table' }
-          : findAvailableAllocation(db, {
-              dateStr: candidateDate,
-              startUtc,
-              endUtc,
-              guests,
-              seatingArea,
-            });
+      const fit = needsFit
+        ? findAvailableAllocation(db, { dateStr: candidateDate, startUtc, endUtc, guests, seatingArea }, day)
+        : !sched.timeBlocks.some(b => !b.tableId && startUtc < istLocalToUtcIso(candidateDate, b.endLocal) &&
+            endUtc > istLocalToUtcIso(candidateDate, b.startLocal));
       if (fit) {
         results.push({ date: candidateDate, time, label: formatMinutes12Hour(m) });
       }
@@ -722,6 +705,86 @@ export interface CreateReservationCommand {
   idempotencyScope?: string | null;
   idempotencyKey?: string | null;
   now?: Date;
+}
+
+function validateInterval(
+  db: DatabaseSync, cmd: { date: string; time: string; sourceChannel?: string },
+  policy: BookingPolicyRecord, now: Date, staff: boolean,
+) {
+  const isWalkIn = staff && cmd.sourceChannel === 'walk_in';
+  const todayIst = getTodayKolkataDateString(now);
+  const maxDateIst = addDaysKolkata(todayIst, policy.advanceHorizonDays);
+
+  if (!isValidDateFormat(cmd.date) || !isValidTimeFormat(cmd.time)) {
+    throw new BookingError(400, 'invalid_date', 'Please choose a valid booking date.');
+  }
+  if (cmd.date < todayIst || cmd.date > maxDateIst) {
+    throw new BookingError(
+      400,
+      'date_out_of_range',
+      `Choose a date between today and ${policy.advanceHorizonDays} days ahead.`,
+    );
+  }
+
+  const schedule = resolveEffectiveScheduleForDate(cmd.date, db);
+  if (!schedule.isOpen) {
+    throw new BookingError(
+      409,
+      'cafe_closed',
+      'The cafe is closed on the selected date.',
+    );
+  }
+
+  const startUtc = istLocalToUtcIso(cmd.date, cmd.time);
+  const endUtc = addMinutesToUtcIso(
+    startUtc,
+    policy.diningDurationMin + policy.turnoverBufferMin,
+  );
+  const startMs = Date.parse(startUtc);
+
+  const openMin = parseTimeToMinutes(schedule.opensLocal);
+  const closeMin = parseTimeToMinutes(schedule.closesLocal);
+  const lastArrMin = parseTimeToMinutes(schedule.lastArrivalLocal);
+  const arrivalMin = parseTimeToMinutes(cmd.time);
+  const occupiedMin =
+    policy.diningDurationMin +
+    (policy.enforceBufferInClosing ? policy.turnoverBufferMin : 0);
+
+  if ((!isWalkIn && (arrivalMin - openMin) % policy.slotIntervalMin !== 0) ||
+      arrivalMin < openMin || arrivalMin > lastArrMin || arrivalMin + occupiedMin > closeMin) {
+    throw new BookingError(
+      400,
+      'slot_outside_hours',
+      'That time falls outside service hours or dining duration before closing.',
+    );
+  }
+  if (startMs <= (staff ? Math.floor(now.getTime() / 60000) * 60000 - 1 : now.getTime() + policy.minNoticeMin * 60_000)) {
+    throw new BookingError(
+      409,
+      'slot_elapsed',
+      'That arrival time has passed or is too soon. Please pick a later time.',
+    );
+  }
+  // Cafe-wide block guard for all customer/guest bookings
+  for (const blk of schedule.timeBlocks) {
+    if (blk.tableId) continue;
+    const bs = Date.parse(istLocalToUtcIso(cmd.date, blk.startLocal));
+    const be = Date.parse(istLocalToUtcIso(cmd.date, blk.endLocal));
+    if (startMs < be && Date.parse(endUtc) > bs) {
+      throw new BookingError(
+        409,
+        'slot_blocked',
+        'That time slot is unavailable due to a cafe event or block.',
+      );
+    }
+  }
+  return { startUtc, endUtc };
+}
+
+function requireInventory(configured: boolean, unreconciled: boolean) {
+  if (!configured || unreconciled) {
+    throw new BookingError(409, 'inventory_required', 'Check table inventory and reconcile existing bookings before confirming or moving a table.');
+  }
 }
 
 function insertAllocations(
@@ -764,12 +827,19 @@ export function createReservationAtomically(
       seating: cmd.seating,
       arrangements: cmd.arrangements?.trim() || '',
       notes: cmd.notes?.trim() || '',
+      ...(cmd.actorRole === 'staff' || cmd.actorRole === 'admin' ? {
+        confirm: Boolean(cmd.confirmImmediatelyByStaff),
+        tables: cmd.preferredTableIds ?? [],
+        internal: cmd.internalNote?.trim() || '',
+      } : {}),
     }),
   );
 
   return runInTransaction((db) => {
     // 1. Check scoped idempotency BEFORE creating anything
     if (cmd.idempotencyScope && cmd.idempotencyKey) {
+      db.prepare('DELETE FROM idempotency_keys WHERE scope_key = ? AND idem_key = ? AND expires_at <= ?')
+        .run(cmd.idempotencyScope, cmd.idempotencyKey, now.toISOString());
       const existingIdem = db
         .prepare(
           'SELECT request_digest, reservation_id FROM idempotency_keys WHERE scope_key = ? AND idem_key = ?',
@@ -805,73 +875,7 @@ export function createReservationAtomically(
     const policy = getActiveBookingPolicy(db);
     const settings = getCafeSettings();
     const isStaffActor = cmd.actorRole === 'staff' || cmd.actorRole === 'admin';
-    const todayIst = getTodayKolkataDateString(now);
-    const maxDateIst = addDaysKolkata(todayIst, policy.advanceHorizonDays);
-
-    if (!isValidDateFormat(cmd.date)) {
-      throw new BookingError(400, 'invalid_date', 'Please choose a valid booking date.');
-    }
-    if (!isStaffActor && (cmd.date < todayIst || cmd.date > maxDateIst)) {
-      throw new BookingError(
-        400,
-        'date_out_of_range',
-        `Choose a date between today and ${policy.advanceHorizonDays} days ahead.`,
-      );
-    }
-
-    const schedule = resolveEffectiveScheduleForDate(cmd.date, db);
-    if (!schedule.isOpen && !isStaffActor) {
-      throw new BookingError(
-        409,
-        'cafe_closed',
-        schedule.closedReason || 'The cafe is closed on the selected date.',
-      );
-    }
-
-    const startUtc = istLocalToUtcIso(cmd.date, cmd.time);
-    const endUtc = addMinutesToUtcIso(
-      startUtc,
-      policy.diningDurationMin + policy.turnoverBufferMin,
-    );
-    const startMs = Date.parse(startUtc);
-
-    if (!isStaffActor) {
-      const openMin = parseTimeToMinutes(schedule.opensLocal);
-      const closeMin = parseTimeToMinutes(schedule.closesLocal);
-      const lastArrMin = parseTimeToMinutes(schedule.lastArrivalLocal);
-      const arrivalMin = parseTimeToMinutes(cmd.time);
-      const occupiedMin =
-        policy.diningDurationMin +
-        (policy.enforceBufferInClosing ? policy.turnoverBufferMin : 0);
-
-      if (arrivalMin < openMin || arrivalMin > lastArrMin || arrivalMin + occupiedMin > closeMin) {
-        throw new BookingError(
-          400,
-          'slot_outside_hours',
-          'That time falls outside service hours or dining duration before closing.',
-        );
-      }
-      if (startMs <= now.getTime() + policy.minNoticeMin * 60_000) {
-        throw new BookingError(
-          409,
-          'slot_elapsed',
-          'That arrival time has passed or is too soon. Please pick a later time.',
-        );
-      }
-      // Cafe-wide block guard for all customer/guest bookings
-      for (const blk of schedule.timeBlocks) {
-        if (blk.tableId) continue;
-        const bs = Date.parse(istLocalToUtcIso(cmd.date, blk.startLocal));
-        const be = Date.parse(istLocalToUtcIso(cmd.date, blk.endLocal));
-        if (startMs < be && Date.parse(endUtc) > bs) {
-          throw new BookingError(
-            409,
-            'slot_blocked',
-            blk.reason || 'That time slot is unavailable due to a cafe event or block.',
-          );
-        }
-      }
-    }
+    const { startUtc, endUtc } = validateInterval(db, cmd, policy, now, isStaffActor);
 
     const activeTables = listDiningTables(db).filter((t) => t.isActive);
     const inventoryConfigured = settings.inventoryEnabled && activeTables.length > 0;
@@ -896,43 +900,18 @@ export function createReservationAtomically(
       (cmd.kind === 'reservation' || policy.allowCelebrationInstant) &&
       !hasArrangements;
 
-    if (wantsStaffConfirm) {
-      if (inventoryConfigured) {
-        const fit = findAvailableAllocation(db, {
-          dateStr: cmd.date,
-          startUtc,
-          endUtc,
-          guests: cmd.guests,
-          seatingArea,
-          preferredTableIds: cmd.preferredTableIds,
-        });
-        if (!fit) {
-          throw new BookingError(
-            409,
-            'no_table_available',
-            'No matching physical table or combination is free for this interval.',
-          );
-        }
-        allocatedTableIds = fit.tableIds;
-      }
-      nextStatus = 'confirmed';
-    } else if (wantsOnlineInstant) {
+    const holdPending = policy.pendingConsumesInventory && inventoryConfigured && !unreconciled;
+    if (wantsStaffConfirm || wantsOnlineInstant || holdPending) {
+      requireInventory(inventoryConfigured, unreconciled);
       const fit = findAvailableAllocation(db, {
-        dateStr: cmd.date,
-        startUtc,
-        endUtc,
-        guests: cmd.guests,
-        seatingArea,
+        dateStr: cmd.date, startUtc, endUtc, guests: cmd.guests, seatingArea,
+        preferredTableIds: isStaffActor ? cmd.preferredTableIds : undefined,
       });
       if (!fit) {
-        throw new BookingError(
-          409,
-          'slot_sold_out',
-          'That slot was just taken. Please pick a nearby time or another date.',
-        );
+        throw new BookingError(409, 'slot_sold_out', 'That slot was just taken. Please pick a nearby time or another date.');
       }
       allocatedTableIds = fit.tableIds;
-      nextStatus = 'confirmed';
+      if (wantsStaffConfirm || wantsOnlineInstant) nextStatus = 'confirmed';
     }
 
     const arrivalTimeLabel = formatMinutes12Hour(parseTimeToMinutes(cmd.time));
@@ -1130,7 +1109,29 @@ export function transitionReservationStatus(input: {
 
     let assignedJson = row.assigned_table_ids_json ? String(row.assigned_table_ids_json) : null;
 
-    if (statusChanged && input.targetStatus === 'confirmed' && inventoryConfigured) {
+    const reassigned = input.preferredTableIds?.length &&
+      JSON.stringify([...new Set(input.preferredTableIds)].sort()) !== assignedJson;
+    if ((statusChanged || reassigned) && input.targetStatus === 'confirmed') {
+      const date = String(row.reservation_date);
+      // A migrated confirmation may itself be blocking sales. Allow only its explicit
+      // staff assignment while other unassigned confirmations still lock this day.
+      const reconciling = currentStatus === 'confirmed' &&
+        (input.actorRole === 'staff' || input.actorRole === 'admin') &&
+        Boolean(input.preferredTableIds?.length) &&
+        !db.prepare("SELECT 1 FROM reservation_allocations WHERE reservation_id=? AND status='active'")
+          .get(input.reservationId);
+      requireInventory(inventoryConfigured, !reconciling && hasUnreconciledFutureConfirmed(db, date));
+      const turnoverBufferMin = reconciling
+        ? Math.max(Number(row.buffer_min), policy.turnoverBufferMin)
+        : Number(row.buffer_min);
+      const interval = validateInterval(db, { date, time: String(row.arrival_time), sourceChannel: String(row.source_channel) }, {
+        ...policy, diningDurationMin: Number(row.dining_duration_min), turnoverBufferMin,
+      }, now, true);
+      if (reconciling) {
+        row.end_utc = interval.endUtc;
+        db.prepare('UPDATE reservations SET buffer_min=?, end_utc=? WHERE id=?')
+          .run(turnoverBufferMin, interval.endUtc, input.reservationId);
+      }
       const fit = findAvailableAllocation(db, {
         dateStr: String(row.reservation_date),
         startUtc: String(row.start_utc),
@@ -1199,14 +1200,10 @@ export function transitionReservationStatus(input: {
       nextAdminNote,
       nextInternalNote,
       assignedJson,
-      input.targetStatus,
-      nowIso,
-      input.targetStatus,
-      nowIso,
-      input.targetStatus,
-      nowIso,
-      input.targetStatus,
-      nowIso,
+      statusChanged ? input.targetStatus : null, nowIso,
+      statusChanged ? input.targetStatus : null, nowIso,
+      statusChanged ? input.targetStatus : null, nowIso,
+      statusChanged ? input.targetStatus : null, nowIso,
       nowIso,
       input.reservationId,
       currentVersion,
@@ -1223,9 +1220,7 @@ export function transitionReservationStatus(input: {
         summary: `Status changed from ${currentStatus} to ${input.targetStatus}.`,
       });
 
-      if (input.targetStatus === 'cancelled' || input.targetStatus === 'declined') {
-        cancelStaleReservationNotifications(db, input.reservationId);
-      }
+      cancelStaleReservationNotifications(db, input.reservationId);
 
       const template =
         input.targetStatus === 'confirmed'
@@ -1254,12 +1249,12 @@ export function transitionReservationStatus(input: {
     } else if (isStaff) {
       recordReservationEvent(db, {
         reservationId: input.reservationId,
-        eventType: 'notes_updated',
+        eventType: reassigned ? 'tables_updated' : 'notes_updated',
         fromStatus: currentStatus,
         toStatus: currentStatus,
         actorUserId: input.actorUserId,
         actorRole: input.actorRole,
-        summary: 'Updated reservation notes.',
+        summary: reassigned ? 'Updated table assignment and notes.' : 'Updated reservation notes.',
       });
     }
 
@@ -1326,23 +1321,14 @@ export function rescheduleReservationAtomically(input: {
     }
 
     const nextGuests = input.newGuests ?? Number(row.guests);
-    const schedule = resolveEffectiveScheduleForDate(input.newDate, db);
-    if (!schedule.isOpen && !isStaff) {
-      throw new BookingError(
-        409,
-        'cafe_closed',
-        schedule.closedReason || 'The cafe is closed on the chosen date.',
-      );
+    if (!Number.isSafeInteger(nextGuests) || nextGuests < 1 || nextGuests > 100 ||
+        (!isStaff && currentStatus === 'confirmed' && nextGuests !== Number(row.guests) &&
+         (nextGuests < policy.minPartySize || nextGuests > policy.maxOnlinePartySize))) {
+      throw new BookingError(400, 'invalid_party', 'Contact the café for this party size.');
     }
-
-    const newStartUtc = istLocalToUtcIso(input.newDate, input.newTime);
-    const newEndUtc = addMinutesToUtcIso(
-      newStartUtc,
-      policy.diningDurationMin + policy.turnoverBufferMin,
-    );
-    if (!isStaff && Date.parse(newStartUtc) <= now.getTime() + policy.minNoticeMin * 60_000) {
-      throw new BookingError(409, 'slot_elapsed', 'Choose a future arrival time.');
-    }
+    const { startUtc: newStartUtc, endUtc: newEndUtc } = validateInterval(db, {
+      date: input.newDate, time: input.newTime, sourceChannel: String(row.source_channel),
+    }, policy, now, isStaff);
 
     let nextAssignedJson = row.assigned_table_ids_json
       ? String(row.assigned_table_ids_json)
@@ -1350,7 +1336,9 @@ export function rescheduleReservationAtomically(input: {
 
     const settings = getCafeSettings();
     const activeTables = listDiningTables(db).filter((t) => t.isActive);
-    if (currentStatus === 'confirmed' && settings.inventoryEnabled && activeTables.length > 0) {
+    const configured = settings.inventoryEnabled && activeTables.length > 0;
+    if (currentStatus === 'confirmed' || nextAssignedJson || (configured && policy.pendingConsumesInventory)) {
+      requireInventory(configured, hasUnreconciledFutureConfirmed(db, input.newDate));
       const fit = findAvailableAllocation(db, {
         dateStr: input.newDate,
         startUtc: newStartUtc,
@@ -1382,6 +1370,7 @@ export function rescheduleReservationAtomically(input: {
       UPDATE reservations
       SET reservation_date = ?, arrival_time = ?, arrival_time_label = ?,
           start_utc = ?, end_utc = ?, guests = ?, version = ?,
+          dining_duration_min = ?, buffer_min = ?, policy_version = ?,
           assigned_table_ids_json = ?, updated_at = ?
       WHERE id = ? AND version = ?
     `).run(
@@ -1392,6 +1381,7 @@ export function rescheduleReservationAtomically(input: {
       newEndUtc,
       nextGuests,
       nextVersion,
+      policy.diningDurationMin, policy.turnoverBufferMin, policy.version,
       nextAssignedJson,
       nowIso,
       input.reservationId,
@@ -1408,6 +1398,7 @@ export function rescheduleReservationAtomically(input: {
       summary: `Rescheduled from ${String(row.reservation_date)} ${String(row.arrival_time)} to ${input.newDate} ${input.newTime} (${nextGuests} guests).`,
     });
 
+    cancelStaleReservationNotifications(db, input.reservationId);
     enqueueReservationNotification(db, {
       eventKey: `res:${input.reservationId}:v${nextVersion}:rescheduled`,
       reservationId: input.reservationId,

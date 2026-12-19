@@ -12,7 +12,7 @@ export default async function AdminReservationsPage() {
   if (!session) return null;
 
   const todayIst = getTodayKolkataDateString();
-  const paged = listReservationsPaginated({ page: 1, pageSize: 25 });
+  const paged = listReservationsPaginated({ date: todayIst, page: 1, pageSize: 25 });
   const tables = listDiningTables();
   const policy = getActiveBookingPolicy();
 

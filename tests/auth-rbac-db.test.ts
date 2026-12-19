@@ -1,3 +1,4 @@
+import { addDaysKolkata, getTodayKolkataDateString } from '@/lib/date-time';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -38,6 +39,7 @@ import {
   deleteMenuItem,
   getCafeSettings,
   listAllGalleryPhotos,
+  listPublicGalleryPhotos,
   listFaqs,
   listPublicMenuItems,
   updateCafeSettings,
@@ -72,6 +74,7 @@ describe('Database migrations and idempotent seeding', () => {
         '001_initial_schema.sql',
         '002_add_rate_limits_and_indexes.sql',
         '003_live_reservation_service.sql',
+        '004_media_and_diary.sql',
       ]);
       bootstrapDatabase(db);
       const secondRun = runMigrations(db);
@@ -93,7 +96,7 @@ describe('Database migrations and idempotent seeding', () => {
     }
   });
 
-  it('upgrades from v001 through v003 while preserving pre-existing users and reservations', () => {
+  it('upgrades from v001 through v004 while preserving pre-existing users and reservations', () => {
     const { db } = openDatabase(dbFile);
     expect(runMigrations(db, { maxVersion: 1 })).toEqual(['001_initial_schema.sql']);
 
@@ -114,6 +117,7 @@ describe('Database migrations and idempotent seeding', () => {
     expect(runMigrations(db)).toEqual([
       '002_add_rate_limits_and_indexes.sql',
       '003_live_reservation_service.sql',
+      '004_media_and_diary.sql',
     ]);
 
     const preservedUser = db.prepare('SELECT email, role FROM users WHERE id = ?').get('u-old') as { email: string; role: string };
@@ -275,7 +279,7 @@ describe('Reservation ownership and admin CRUD persistence', () => {
       kind: 'reservation',
       name: 'Alice',
       phoneE164: '+919876543211',
-      reservationDate: '2026-12-26',
+      reservationDate: addDaysKolkata(getTodayKolkataDateString(), 2),
       arrivalTime: '19:00',
       arrivalTimeLabel: '7:00 PM',
       guests: 2,
@@ -287,7 +291,7 @@ describe('Reservation ownership and admin CRUD persistence', () => {
       kind: 'celebration',
       name: 'Guest Group',
       phoneE164: '+919876543213',
-      reservationDate: '2026-12-27',
+      reservationDate: addDaysKolkata(getTodayKolkataDateString(), 3),
       arrivalTime: '20:00',
       arrivalTimeLabel: '8:00 PM',
       guests: 10,
@@ -362,7 +366,8 @@ describe('Reservation ownership and admin CRUD persistence', () => {
     expect(deleteMenuItem(createdMenu.id)).toBe(true);
 
     const photo = createGalleryPhoto({
-      src: '/images/menu-pasta.webp',
+      src: '/api/media/asset-menu-pasta',
+      assetId: 'asset-menu-pasta',
       alt: 'Illustrative pasta plate',
       caption: 'Test gallery pasta',
       category: 'Food',
@@ -374,6 +379,11 @@ describe('Reservation ownership and admin CRUD persistence', () => {
       sortOrder: 100,
     });
     expect(listAllGalleryPhotos().some((p) => p.id === photo.id)).toBe(true);
+    expect(listPublicGalleryPhotos()).toHaveLength(0);
+    getDb().exec("UPDATE media_assets SET approval_status='approved' WHERE id='asset-menu-pasta'");
+    expect(listPublicGalleryPhotos()[0]).toMatchObject({ width: 1200, height: 896 });
+    getDb().exec("UPDATE media_assets SET approval_status='draft' WHERE id='asset-menu-pasta'");
+    expect(listPublicGalleryPhotos()).toHaveLength(0);
     expect(deleteGalleryPhoto(photo.id)).toBe(true);
 
     const faq = createFaq({

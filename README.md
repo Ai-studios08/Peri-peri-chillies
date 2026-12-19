@@ -45,6 +45,7 @@ Requires **Node.js 22+** (tested on `v22.15.1` with built-in `node:sqlite`).
    ```bash
    npm run db:migrate
    npm run db:bootstrap
+   npm run media:prepare
    ```
    (`db:bootstrap` creates default hours, policy v1, settings, and `site_content` defaults only — zero sample menu items, gallery photos, FAQs, or tables.)
 4. **Provision local `admin` or `staff` account:**
@@ -84,4 +85,4 @@ Requires **Node.js 22+** (tested on `v22.15.1` with built-in `node:sqlite`).
 - Confirm hosting architecture: single Node host with persistent local disk keeps SQLite + off-host backups; serverless/multi-instance hosting requires migrating to managed PostgreSQL.
 - Complete every item in `docs/OWNER-CHECKLIST.md` before enabling `inventoryEnabled`, `whatsappConfirmed`, or `publicLaunchApproved`.
 - Configure live SMTP credentials (`LOCAL_MAILBOX_ENABLED=false`) and schedule `npm run outbox:process`.
-- Review `npm audit --omit=dev` (`next`/`postcss` and `sharp` major upgrades deferred).
+- Run both npm audits. Read [shift procedures and rollout](docs/RECOVERY-CHECKPOINT.md), the [owner checklist](docs/OWNER-CHECKLIST.md) and the [shot list](docs/photography.json). Back up private media separately from SQLite. Ship the non-public legacy inputs with the preparation job.

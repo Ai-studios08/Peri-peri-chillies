@@ -40,7 +40,7 @@ interface MenuDraftForm {
 }
 
 export function MenuManager({ initialItems, mediaAssets }: MenuManagerProps) {
-  const firstImg = mediaAssets[0]?.derivativePath || '/images/hero-cafe-spread.webp';
+  const firstImg = '';
   const emptyForm: MenuDraftForm = {
     name: '',
     category: 'Coffee',
@@ -48,7 +48,7 @@ export function MenuManager({ initialItems, mediaAssets }: MenuManagerProps) {
     priceINR: '',
     diet: 'veg',
     image: firstImg,
-    assetId: mediaAssets[0]?.id || '',
+    assetId: '',
     alt: '',
     featuredOnHome: false,
     approved: false,
@@ -289,7 +289,7 @@ export function MenuManager({ initialItems, mediaAssets }: MenuManagerProps) {
                   <th scope="row">
                     <div className="flex items-center gap-3">
                       <div className="relative h-12 w-16 shrink-0 overflow-hidden rounded-lg bg-cream-deep">
-                        <Image src={item.image} alt={item.alt} fill sizes="64px" className="object-cover" />
+                        {item.image && <Image unoptimized src={item.image} alt={item.alt} fill sizes="64px" className="object-cover" />}
                       </div>
                       <div className="min-w-0">
                         <div className="font-semibold text-charcoal">{item.name}</div>
@@ -363,7 +363,7 @@ export function MenuManager({ initialItems, mediaAssets }: MenuManagerProps) {
           </div>
           <div className="grid gap-3.5 sm:grid-cols-2">
             <div>
-              <label htmlFor="m-asset" className="mb-1 block text-xs font-semibold">Media Library Asset *</label>
+              <label htmlFor="m-asset" className="mb-1 block text-xs font-semibold">Media library image (optional)</label>
               <select
                 id="m-asset"
                 value={form.assetId}
@@ -372,7 +372,7 @@ export function MenuManager({ initialItems, mediaAssets }: MenuManagerProps) {
                   setForm((f) => ({
                     ...f,
                     assetId: asset?.id || '',
-                    image: asset?.derivativePath || f.image,
+                    image: asset?.derivativePath || '',
                     alt: f.alt || asset?.altText || '',
                   }));
                 }}
@@ -388,7 +388,7 @@ export function MenuManager({ initialItems, mediaAssets }: MenuManagerProps) {
             </div>
             <div>
               <label htmlFor="m-alt" className="mb-1 block text-xs font-semibold">Alt Text *</label>
-              <input id="m-alt" required value={form.alt} onChange={(e) => setForm((f) => ({ ...f, alt: e.target.value }))} className="min-h-[42px] w-full rounded-xl border border-border px-3 text-sm" />
+              <input id="m-alt" required={Boolean(form.assetId)} value={form.alt} onChange={(e) => setForm((f) => ({ ...f, alt: e.target.value }))} className="min-h-[42px] w-full rounded-xl border border-border px-3 text-sm" />
             </div>
           </div>
           <div>

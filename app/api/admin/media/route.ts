@@ -20,7 +20,12 @@ export async function POST(req: NextRequest) {
   if (!auth.ok) return auth.response;
 
   try {
+    const length = Number(req.headers.get('content-length'));
+    if (!length || length > 5 * 1024 * 1024 + 65536) {
+      return NextResponse.json({ error: 'Choose an image up to 5 MiB.' }, { status: 413 });
+    }
     const formData = await req.formData();
+    const source = formData.get('sourceKind');
     const file = formData.get('file');
     const altText = String(formData.get('altText') || '');
     const sourceCredit = String(formData.get('sourceCredit') || '');
@@ -34,6 +39,8 @@ export async function POST(req: NextRequest) {
     const result = await ingestMediaUpload({
       bytes: Buffer.from(arrayBuf),
       filename: file.name,
+      sourceKind: source === 'photo' || source === 'illustration' ? source : 'unverified',
+      providerModel: String(formData.get('providerModel') || ''),
       mimeType: file.type,
       altText,
       sourceCredit,

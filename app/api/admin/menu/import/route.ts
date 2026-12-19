@@ -61,7 +61,7 @@ export async function POST(req: NextRequest) {
       description: row.description,
       priceINR: row.priceINR,
       diet: row.diet,
-      image: matchedAsset?.derivativePath || '/images/hero-cafe-spread.webp',
+      image: matchedAsset?.derivativePath || '',
       assetId: matchedAsset?.id ?? null,
       alt: matchedAsset?.altText || `${row.name} at Perii Chillies Ashiyana`,
       featuredOnHome: false,

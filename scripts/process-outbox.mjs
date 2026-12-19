@@ -26,11 +26,11 @@ async function main() {
         'x-outbox-secret': secret,
       },
     });
-    const text = await res.text();
+    const payload = await res.json();
     if (!res.ok) {
-      throw new Error(`Outbox endpoint failed (${res.status}): ${text}`);
+      throw new Error(`Outbox endpoint failed (${res.status})`);
     }
-    console.log(text);
+    console.log(JSON.stringify(payload.result));
     return;
   }
 

@@ -65,7 +65,7 @@ export async function POST(req: NextRequest) {
   const issued = createPasswordResetToken(email);
   if (issued) {
     const baseOrigin = resolveSafeResetBaseOrigin(req);
-    const resetUrl = `${baseOrigin}/reset-password?token=${encodeURIComponent(issued.token)}`;
+    const resetUrl = `${baseOrigin}/reset-password#token=${encodeURIComponent(issued.token)}`;
 
     await sendPasswordResetEmail({
       to: issued.email,

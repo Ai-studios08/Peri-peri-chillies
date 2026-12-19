@@ -11,7 +11,7 @@ export const dynamic = 'force-dynamic';
 export const metadata: Metadata = buildPageMetadata({
   title: 'Food & Drinks Menu',
   description:
-    'Browse the published dine-in menu for Perii Chillies – Ashiyana, Lucknow. Search wraps, pasta, cafe bites, starters and coffee.',
+    'Browse the published dine-in menu for Perii Chillies – Ashiyana, Lucknow.',
   path: '/menu',
 });
 

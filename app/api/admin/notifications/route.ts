@@ -47,7 +47,7 @@ export async function POST(req: NextRequest) {
   const bodyResult = await readJsonBody(req).catch(() => ({ ok: true as const, data: {} as Record<string, unknown> }));
   const body = bodyResult.ok ? bodyResult.data : {};
 
-  if (body.action === 'retry' && typeof body.id === 'string') {
+  if (!workerAuth && body.action === 'retry' && typeof body.id === 'string') {
     const item = retryOutboxItem(body.id);
     if (!item) {
       return NextResponse.json({ error: 'Only failed notifications can be retried.' }, { status: 404 });
@@ -73,6 +73,7 @@ export async function POST(req: NextRequest) {
     summary: `Processed ${result.processed} outbox item(s): sent=${result.sent}, retried=${result.retried}, failed=${result.failed}`,
   });
 
+  if (workerAuth) return NextResponse.json({ result });
   return NextResponse.json({
     transport: getMailTransportStatus(),
     result,

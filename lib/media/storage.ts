@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import sharp from 'sharp';
+import { prepareVariants } from './variants.mjs';
 import { getDb, runInTransaction } from '@/lib/db';
 import type { MediaApprovalStatus } from '@/lib/constants';
 
@@ -14,6 +15,10 @@ const ALLOWED_INPUT_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp', 'i
 export interface MediaAssetRecord {
   id: string;
   originalFilename: string;
+  sourceKind: string;
+  providerModel: string | null;
+  referencePermission: string | null;
+  approvedAt: string | null;
   mimeType: string;
   byteSize: number;
   width: number;
@@ -31,17 +36,24 @@ export interface MediaAssetRecord {
   updatedAt: string;
 }
 
-function getOriginalsDir(): string {
+export function getOriginalsDir(): string {
   const configured = process.env.MEDIA_ORIGINALS_DIR || ORIGINALS_DIR_DEFAULT;
-  return path.isAbsolute(configured)
-    ? configured
-    : path.resolve(process.cwd(), configured);
+  const root = path.resolve(configured);
+  const relative = path.relative(path.resolve('public'), root);
+  if (!relative || (!relative.startsWith('..' + path.sep) && !path.isAbsolute(relative))) {
+    throw new Error('Media storage must be outside public.');
+  }
+  return root;
 }
 
 function mapMediaRow(row: Record<string, unknown>, refCount = 0): MediaAssetRecord {
   return {
     id: String(row.id),
     originalFilename: String(row.original_filename),
+    sourceKind: String(row.source_kind),
+    providerModel: row.provider_model ? String(row.provider_model) : null,
+    referencePermission: row.reference_permission ? String(row.reference_permission) : null,
+    approvedAt: row.approved_at ? String(row.approved_at) : null,
     mimeType: String(row.mime_type),
     byteSize: Number(row.byte_size),
     width: Number(row.width),
@@ -83,14 +95,14 @@ export function countAssetReferences(id: string): number {
 
 export function listMediaAssets(status?: MediaApprovalStatus): MediaAssetRecord[] {
   const db = getDb();
-  const rows = (
-    status
-      ? db
-          .prepare('SELECT * FROM media_assets WHERE approval_status = ? ORDER BY created_at DESC')
-          .all(status)
-      : db.prepare('SELECT * FROM media_assets ORDER BY created_at DESC').all()
-  ) as Array<Record<string, unknown>>;
-  return rows.map((row) => mapMediaRow(row, countAssetReferences(String(row.id))));
+  const rows = db.prepare(`
+    SELECT m.*,
+      (SELECT count(*) FROM menu_items WHERE asset_id=m.id) +
+      (SELECT count(*) FROM gallery_photos WHERE asset_id=m.id) +
+      (SELECT count(*) FROM media_placements WHERE asset_id=m.id) AS refs
+    FROM media_assets m WHERE (? IS NULL OR approval_status = ?) ORDER BY created_at DESC
+  `).all(status ?? null, status ?? null);
+  return rows.map(row => mapMediaRow(row, Number(row.refs)));
 }
 
 export function getMediaAssetById(id: string): MediaAssetRecord | null {
@@ -114,6 +126,8 @@ export async function ingestMediaUpload(input: {
   altText: string;
   sourceCredit: string;
   rightsNote?: string | null;
+  sourceKind?: 'photo' | 'illustration' | 'unverified';
+  providerModel?: string;
   actorUserId: string;
 }): Promise<{ ok: true; asset: MediaAssetRecord } | { ok: false; error: string }> {
   if (!ALLOWED_INPUT_TYPES.has(input.mimeType)) {
@@ -131,12 +145,17 @@ export async function ingestMediaUpload(input: {
     return { ok: false, error: 'Source / credit must be 2–160 characters.' };
   }
 
-  let metadata: sharp.Metadata;
+  let metadata: Awaited<ReturnType<ReturnType<typeof sharp>['metadata']>>;
   try {
     const inspector = sharp(input.bytes, { limitInputPixels: MAX_PIXEL_COUNT });
     metadata = await inspector.metadata();
   } catch {
     return { ok: false, error: 'Uploaded file is not a valid image or exceeds pixel limits.' };
+  }
+
+  const actual = metadata.format === 'heif' && metadata.compression === 'av1' ? 'avif' : metadata.format;
+  if (input.mimeType !== 'image/' + actual || (metadata.pages ?? 1) !== 1) {
+    return { ok: false, error: 'Choose a single still image with a matching file type.' };
   }
 
   const width = metadata.width ?? 0;
@@ -162,6 +181,7 @@ export async function ingestMediaUpload(input: {
   const outMeta = await sharp(derivativeBuffer).metadata();
   const sha256 = crypto.createHash('sha256').update(derivativeBuffer).digest('hex');
 
+  await prepareVariants(originalsDir, input.bytes, sha256, outMeta.width ?? width);
   const safeOrigExt =
     input.mimeType === 'image/png'
       ? '.png'
@@ -185,8 +205,9 @@ export async function ingestMediaUpload(input: {
     INSERT INTO media_assets (
       id, original_filename, mime_type, byte_size, width, height, sha256,
       alt_text, source_credit, rights_note, approval_status, storage_key,
-      derivative_path, version, created_by, approved_by, approved_at, created_at, updated_at
-    ) VALUES (?, ?, 'image/webp', ?, ?, ?, ?, ?, ?, ?, 'draft', ?, ?, 1, ?, NULL, NULL, ?, ?)
+      derivative_path, version, created_by, approved_by, approved_at, created_at, updated_at,
+      source_kind, provider_model, reference_permission
+    ) VALUES (?, ?, 'image/webp', ?, ?, ?, ?, ?, ?, ?, 'draft', ?, ?, 1, ?, NULL, NULL, ?, ?, ?, ?, ?)
   `).run(
     id,
     sanitizeFilename(input.filename),
@@ -202,6 +223,9 @@ export async function ingestMediaUpload(input: {
     input.actorUserId,
     now,
     now,
+    input.sourceKind || 'unverified',
+    input.providerModel?.trim().slice(0, 120) || null,
+    input.rightsNote?.trim().slice(0, 240) || null,
   );
 
   return { ok: true, asset: getMediaAssetById(id)! };
@@ -245,23 +269,16 @@ export function updateMediaAssetApproval(
 export function deleteMediaAsset(
   id: string,
 ): { ok: true } | { ok: false; code: 'not_found' | 'in_use'; referenceCount?: number } {
-  const existing = getMediaAssetById(id);
-  if (!existing) return { ok: false, code: 'not_found' };
-  const refs = countAssetReferences(id);
-  if (refs > 0) {
-    return { ok: false, code: 'in_use', referenceCount: refs };
-  }
-  const db = getDb();
-  db.prepare('DELETE FROM media_assets WHERE id = ?').run(id);
-  if (existing.storageKey) {
-    const deriv = resolveDerivativeFilePath(existing);
-    if (deriv) {
-      try {
-        fs.unlinkSync(deriv);
-      } catch {
-        // Ignore cleanup failure for missing file
-      }
+  return runInTransaction(() => {
+    const existing = getMediaAssetById(id);
+    if (!existing) return { ok: false, code: 'not_found' };
+    const refs = countAssetReferences(id);
+    if (refs > 0) {
+      return { ok: false, code: 'in_use', referenceCount: refs };
     }
-  }
-  return { ok: true };
+    const db = getDb();
+    db.prepare('DELETE FROM media_assets WHERE id = ?').run(id);
+    // Shared content-addressed variants are retained for backup and rollback.
+    return { ok: true };
+  });
 }

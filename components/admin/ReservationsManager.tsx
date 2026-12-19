@@ -50,7 +50,7 @@ export function ReservationsManager({
   const [page, setPage] = useState(1);
   const pageSize = 25;
 
-  const [dateFilter, setDateFilter] = useState('');
+  const [dateFilter, setDateFilter] = useState(initialDate);
   const [statusFilter, setStatusFilter] = useState<'all' | ReservationStatus>('all');
   const [kindFilter, setKindFilter] = useState<'all' | 'reservation' | 'celebration'>('all');
   const [sourceFilter, setSourceFilter] = useState<'all' | ReservationSource>('all');
@@ -70,6 +70,7 @@ export function ReservationsManager({
   const [modalError, setModalError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
+  const manualAttempt = React.useRef<{ body: string; key: string } | null>(null);
   const [manualOpen, setManualOpen] = useState(false);
   const [manualForm, setManualForm] = useState({
     kind: 'reservation',
@@ -242,13 +243,19 @@ export function ReservationsManager({
     setSaving(true);
     setModalError(null);
     try {
+      const body = JSON.stringify({
+        ...manualForm,
+        guests: Number.parseInt(manualForm.guests, 10) || 2,
+      });
+      if (manualAttempt.current?.body !== body) {
+        const key = Array.from(crypto.getRandomValues(new Uint8Array(16)), b =>
+          b.toString(16).padStart(2, '0')).join('');
+        manualAttempt.current = { body, key };
+      }
       const res = await fetch('/api/admin/reservations', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          ...manualForm,
-          guests: Number.parseInt(manualForm.guests, 10) || 2,
-        }),
+        headers: { 'Content-Type': 'application/json', 'Idempotency-Key': manualAttempt.current.key },
+        body,
       });
       const payload = (await res.json()) as {
         error?: string;
@@ -258,14 +265,19 @@ export function ReservationsManager({
         setModalError(payload.error || 'Could not create entry.');
         return;
       }
+      manualAttempt.current = null;
+      setManualForm(form => ({
+        ...form, name: '', email: '', phoneDigits: '', notes: '', internalNote: '',
+        arrangements: '', preferredTableIds: [], confirmImmediately: false,
+      }));
       setManualOpen(false);
+      await loadDiary({ page: 1 });
       setFeedback({
         kind: 'ok',
         text: `Saved ${payload.reservation.referenceCode} (${payload.reservation.sourceChannel}, ${payload.reservation.status}).`,
       });
-      await loadDiary({ page: 1 });
     } catch {
-      setModalError('Network error while saving entry.');
+      setModalError('Connection lost. Retry unchanged or search the diary before making another entry.');
     } finally {
       setSaving(false);
     }
@@ -304,9 +316,14 @@ export function ReservationsManager({
       <form
         onSubmit={(e) => {
           e.preventDefault();
-          loadDiary({ page: 1 });
+          if (search.trim()) {
+            setDateFilter('');
+            loadDiary({ date: '', page: 1 });
+          } else {
+            loadDiary({ page: 1 });
+          }
         }}
-        className="grid gap-2.5 rounded-2xl border border-border bg-warm-white p-4 sm:grid-cols-2 lg:grid-cols-6"
+        className="grid gap-2.5 rounded-2xl border border-border bg-warm-white p-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 [&>*]:min-w-0"
       >
         <div className="relative lg:col-span-2">
           <label htmlFor="diary-search" className="sr-only">Lookup reference, guest name, phone</label>
@@ -369,7 +386,7 @@ export function ReservationsManager({
               setKindFilter(v);
               loadDiary({ kind: v, page: 1 });
             }}
-            className="min-h-[42px] flex-1 rounded-xl border border-border bg-cream/30 px-2 text-sm text-charcoal"
+            className="min-h-[44px] min-w-0 flex-1 rounded-xl border border-border bg-cream/30 px-2 text-sm text-charcoal"
           >
             <option value="all">All kinds</option>
             <option value="reservation">Table</option>

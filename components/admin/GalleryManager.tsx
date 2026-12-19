@@ -29,7 +29,7 @@ export function GalleryManager({
   const [editingId, setEditingId] = useState<string | null>(null);
   const [form, setForm] = useState({
     assetId: initialAssets[0]?.id || '',
-    src: initialAssets[0]?.derivativePath || '/images/hero-cafe-spread.webp',
+    src: initialAssets[0]?.derivativePath || '',
     alt: '',
     caption: '',
     category: 'Food' as Exclude<GalleryCategory, 'All'>,
@@ -52,7 +52,7 @@ export function GalleryManager({
     setSaving(true);
     setFeedback(null);
     try {
-      const fd = new FormData();
+      const fd = new FormData(e.currentTarget);
       fd.set('file', uploadFile);
       fd.set('altText', uploadAlt);
       fd.set('sourceCredit', uploadCredit);
@@ -100,8 +100,6 @@ export function GalleryManager({
         body: JSON.stringify({
           ...form,
           assetId: form.assetId || null,
-          width: form.aspectClass === 'aspect-[16/10]' ? 1376 : 1200,
-          height: form.aspectClass === 'aspect-[16/10]' ? 768 : 900,
           sortOrder: Number(form.sortOrder || '100'),
         }),
       });
@@ -135,10 +133,17 @@ export function GalleryManager({
       <section className="space-y-4 rounded-2xl border border-border bg-warm-white p-6">
         <h2 className="font-display text-xl font-bold text-charcoal">Upload to controlled media library</h2>
         <p className="text-xs text-muted">
-          Originals are stored outside <code>public/</code>, validated by Sharp (max 5 MB, 25 MP), stripped of EXIF metadata, and converted to draft WebP derivatives until approved.
+          Originals stay private. AVIF and WebP copies have metadata removed. Review rights and the preview before approval. Maximum 5 MiB and 25 MP.
         </p>
-        <form onSubmit={handleUploadAsset} className="grid gap-3 sm:grid-cols-4">
-          <input type="file" accept="image/jpeg,image/png,image/webp,image/avif" required onChange={(e) => setUploadFile(e.target.files?.[0] ?? null)} className="text-xs sm:col-span-2" />
+        <form onSubmit={handleUploadAsset} className="grid grid-cols-1 gap-3 sm:grid-cols-4 [&>*]:min-w-0">
+          <select name="sourceKind" aria-label="Image source" className="min-h-11 rounded-lg border border-border px-3">
+            <option value="unverified">Source unverified</option>
+            <option value="photo">Original photograph</option>
+            <option value="illustration">Illustration or generated</option>
+          </select>
+          <input name="providerModel" placeholder="Provider and model, if generated" className="min-h-11 rounded-lg border border-border px-3" />
+          <input name="rightsNote" placeholder="Permission and usage terms" className="min-h-11 rounded-lg border border-border px-3 sm:col-span-2" />
+          <input type="file" aria-label="Choose image to upload" accept="image/jpeg,image/png,image/webp,image/avif" required onChange={(e) => setUploadFile(e.target.files?.[0] ?? null)} className="text-xs sm:col-span-2" />
           <input required placeholder="Alt text (5+ chars)" value={uploadAlt} onChange={(e) => setUploadAlt(e.target.value)} className="min-h-[40px] rounded-lg border border-border px-3 text-sm" />
           <input required placeholder="Source / photographer credit" value={uploadCredit} onChange={(e) => setUploadCredit(e.target.value)} className="min-h-[40px] rounded-lg border border-border px-3 text-sm" />
           <button type="submit" disabled={saving} className="inline-flex min-h-[40px] items-center justify-center gap-2 rounded-lg bg-charcoal px-4 text-xs font-bold text-warm-white sm:w-fit">
@@ -146,16 +151,39 @@ export function GalleryManager({
           </button>
         </form>
 
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4 [&>*]:min-w-0">
           {assets.map((asset) => (
             <div key={asset.id} className="rounded-xl border border-border bg-cream/40 p-3 text-xs">
+              <Image unoptimized src={'/api/media/' + asset.id + (asset.width >= 240 ? '?w=240' : '')} width={asset.width} height={asset.height} alt={asset.altText} className="mb-2 h-28 w-full rounded-lg object-contain" />
+              <p>{asset.sourceKind} · {asset.providerModel || asset.sourceCredit} · {asset.rightsNote || 'Check rights'}</p>
+              {asset.approvalStatus === 'approved' && (
+                <select aria-label={'Place ' + asset.originalFilename} defaultValue="" className="my-2 min-h-11 max-w-full rounded-lg border border-border"
+                  onChange={async event => {
+                    const surface = event.target.value;
+                    event.target.value = '';
+                    if (!surface) return;
+                    const res = await fetch('/api/admin/media/' + asset.id, {
+                      method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ surface }),
+                    });
+                    if (!res.ok) return setFeedback({ kind: 'err', text: 'Placement failed. Please refresh.' });
+                    const latest = await fetch('/api/admin/media', { cache: 'no-store' });
+                    if (latest.ok) setAssets((await latest.json()).items);
+                    setFeedback({ kind: 'ok', text: 'Updated ' + surface + ' image.' });
+                  }}>
+                  <option value="">Use approved image on…</option>
+                  <option value="hero">Home and reservation</option>
+                  <option value="about">About and home story</option>
+                  <option value="celebrations">Celebrations</option>
+                  <option value="auth">Sign in</option>
+                </select>
+              )}
               <p className="truncate font-semibold text-charcoal">{asset.originalFilename}</p>
               <p className="text-muted">{asset.width}×{asset.height} · refs: {asset.referenceCount} · <strong>{asset.approvalStatus}</strong></p>
               <div className="mt-2 flex gap-2">
                 <button
                   type="button"
                   onClick={() => setAssetStatus(asset.id, asset.approvalStatus === 'approved' ? 'draft' : 'approved')}
-                  className="rounded-md border border-border bg-warm-white px-2 py-1 font-semibold"
+                  className="min-h-11 rounded-md border border-border bg-warm-white px-2 py-1 font-semibold"
                 >
                   {asset.approvalStatus === 'approved' ? 'Set draft' : 'Approve'}
                 </button>
@@ -197,7 +225,7 @@ export function GalleryManager({
         {items.map((photo) => (
           <article key={photo.id} className="flex flex-col overflow-hidden rounded-2xl border border-border bg-warm-white">
             <div className="relative aspect-[4/3] bg-cream-deep">
-              <Image src={photo.src} alt={photo.alt} fill sizes="33vw" className="object-cover" />
+              <Image unoptimized src={photo.src} alt={photo.alt} fill sizes="33vw" className="object-cover" />
               <span className={`absolute top-2.5 left-2.5 rounded-md px-2 py-0.5 text-[11px] font-bold text-warm-white ${photo.sourceStatus === 'owner-approved' ? 'bg-herb/90' : 'bg-charcoal/85'}`}>
                 {photo.sourceStatus === 'owner-approved' ? 'Published' : 'Draft'}
               </span>

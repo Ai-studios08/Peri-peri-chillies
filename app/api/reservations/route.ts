@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import { guardMutationRequest, readJsonBody } from '@/lib/auth/api-guard';
 import {
-  getGuestAccessFromRequest,
+  canReissueGuestAccess,
   issueGuestAccessToken,
   setGuestReceiptCookie,
 } from '@/lib/auth/guest-access';
@@ -31,8 +31,9 @@ export async function GET(req: NextRequest) {
   const auth = requireApiPermission(req, 'reservation:read_own');
   if (!auth.ok) return auth.response;
 
-  const items = listReservationsForUser(auth.session.user.id);
-  return NextResponse.json({ items });
+  const page = Math.max(1, Math.min(100000, Math.floor(Number(req.nextUrl.searchParams.get('page'))) || 1));
+  const items = listReservationsForUser(auth.session.user.id, page);
+  return NextResponse.json({ items: items.slice(0, 25), page, hasMore: items.length > 25 });
 }
 
 /**
@@ -63,7 +64,7 @@ export async function POST(req: NextRequest) {
   const kind = body.kind === 'celebration' ? 'celebration' : 'reservation';
   const requestedChannel = body.sourceChannel === 'whatsapp' ? 'whatsapp' : 'online';
   const session = getSessionFromRequest(req);
-  const existingGuest = getGuestAccessFromRequest(req);
+
   const policy = getActiveBookingPolicy();
   const dateStr = typeof body.date === 'string' ? body.date : '';
   const schedule = dateStr ? resolveEffectiveScheduleForDate(dateStr) : undefined;
@@ -108,11 +109,12 @@ export async function POST(req: NextRequest) {
   const headerKey = req.headers.get('idempotency-key')?.trim();
   const bodyKey = typeof body.idempotencyKey === 'string' ? body.idempotencyKey.trim() : '';
   const idemKey = (headerKey || bodyKey).slice(0, 120) || null;
-  const idemScope = session
-    ? `user:${session.user.id}`
-    : existingGuest
-      ? `guest-tok:${existingGuest.id}`
-      : `ip:${ip}`;
+  // A new receipt cookie and a mobile network change must not change retry identity.
+  // The browser supplies a random UUID. Store only its digest for anonymous retries.
+  if (!session && idemKey && !/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(idemKey)) {
+    return NextResponse.json({ error: 'A random UUID is required for guest retries.' }, { status: 400 });
+  }
+  const idemScope = session ? `user:${session.user.id}` : 'anonymous';
 
   try {
     const result = createReservationAtomically({
@@ -131,12 +133,15 @@ export async function POST(req: NextRequest) {
       arrangements,
       notes: validation.data.notes || null,
       idempotencyScope: idemKey ? idemScope : null,
-      idempotencyKey: idemKey,
+      idempotencyKey: !session && idemKey ? crypto.createHash('sha256').update(idemKey).digest('hex') : idemKey,
     });
 
     const settings = getCafeSettings();
     const saved = result.reservation;
 
+    if (!session && result.replayed && !canReissueGuestAccess(saved.id)) {
+      return NextResponse.json({ error: 'Receipt access was revoked. Please call the café.' }, { status: 403 });
+    }
     const message =
       kind === 'celebration'
         ? formatCelebrationMessage({
@@ -179,7 +184,8 @@ export async function POST(req: NextRequest) {
     const statusHeadline =
       saved.status === 'confirmed'
         ? 'Table confirmed'
-        : requestedChannel === 'whatsapp'
+        : saved.status !== 'pending' ? 'Booking ' + saved.status
+        : requestedChannel === 'whatsapp' && whatsappUrl
           ? 'Request saved. Open WhatsApp to send your message.'
           : 'Request received. The café will confirm availability.';
 
@@ -228,7 +234,7 @@ export async function POST(req: NextRequest) {
       );
     }
     const correlationId = crypto.randomUUID().slice(0, 8);
-    console.error(`[booking-create:${correlationId}]`, err instanceof Error ? err.message : 'unknown');
+    console.error(`[booking-create:${correlationId}]`, 'Booking write failed');
     return NextResponse.json(
       {
         error: 'We could not save your booking right now. Please try again or call the cafe.',

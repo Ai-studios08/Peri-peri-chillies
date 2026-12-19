@@ -13,4 +13,6 @@ Verify and obtain explicit owner approval on every item below before setting `pu
 - [ ] **Instagram & Google Listing**: Confirm `@periichilliescafe` profile, bio, current Google rating/review count, and whether any verbatim reviews have reviewer permission (no unverified ratings/reviews are shown by default).
 - [ ] **Celebrations & Seating Rules**: Confirm open-air seating wording, maximum online party size, celebration instant-confirmation policy (off by default), and special-arrangement guidance.
 - [ ] **Legal & Domain**: Approve `app/privacy/page.tsx`, `app/reservation-terms/page.tsx`, and supply the official public domain (`publicDomain` / `NEXT_PUBLIC_SITE_URL`) before allowing search indexing.
-- [ ] **Dependency Upgrades**: Review `npm audit --omit=dev` advisories (`next`/`postcss` and `sharp` major upgrades) before public release.
+- [ ] **Operating coverage** Assign named staff for review hours, handover, late arrivals, cancellations and no-shows. Record the fallback contact privately. Use the [shift runbook](RECOVERY-CHECKPOINT.md).
+- [ ] **Retention and backup** Approve a retention period, deletion contact, protected off-host backup location, schedule, restore owner and last successful drill. Keep permissions and signed content outside Git.
+- [ ] **Dependency review** Run both npm audits against the release lockfile and verify on the target runtime.

@@ -1,3 +1,4 @@
+import { getActiveBookingPolicy } from '@/lib/booking/inventory';
 import { getDb } from '@/lib/db';
 import {
   RESERVATION_STATUSES,
@@ -38,12 +39,13 @@ export function getReservationById(id: string): CustomerReservationView | null {
   return getReservationByIdForCustomer(id);
 }
 
-export function listReservationsForUser(userId: string): CustomerReservationView[] {
+export function listReservationsForUser(userId: string, page = 1): CustomerReservationView[] {
   const db = getDb();
   const rows = db
-    .prepare('SELECT * FROM reservations WHERE user_id = ? ORDER BY created_at DESC')
-    .all(userId) as Array<Record<string, unknown>>;
-  return rows.map((r) => toCustomerView(r));
+    .prepare('SELECT * FROM reservations WHERE user_id = ? ORDER BY created_at DESC, id LIMIT 26 OFFSET ?')
+    .all(userId, (page - 1) * 25) as Array<Record<string, unknown>>;
+  const policy = getActiveBookingPolicy(db);
+  return rows.map((r) => toCustomerView(r, policy));
 }
 
 export function listAllReservations(filter?: {
@@ -146,10 +148,10 @@ export function getAdminOverviewStats(todayIST: string): {
     activeTables: num('SELECT COUNT(*) AS val FROM dining_tables WHERE is_active = 1'),
     totalMenuItems: num('SELECT COUNT(*) AS val FROM menu_items'),
     approvedMenuItems: num(
-      'SELECT COUNT(*) AS val FROM menu_items WHERE approved = 1 AND price_inr IS NOT NULL',
+      'SELECT COUNT(*) AS val FROM menu_items WHERE approved = 1 AND price_inr IS NOT NULL AND is_available = 1',
     ),
     totalGalleryPhotos: num(
-      "SELECT COUNT(*) AS val FROM gallery_photos WHERE source_status = 'owner-approved'",
+      "SELECT COUNT(*) AS val FROM gallery_photos g JOIN media_assets m ON m.id=g.asset_id WHERE g.source_status = 'owner-approved' AND m.approval_status='approved'",
     ),
     publishedFaqs: num('SELECT COUNT(*) AS val FROM faqs WHERE is_published = 1'),
     activeUsers: num('SELECT COUNT(*) AS val FROM users WHERE is_active = 1'),

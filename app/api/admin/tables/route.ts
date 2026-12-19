@@ -1,3 +1,4 @@
+import { runInTransaction } from '@/lib/db';
 import { NextRequest, NextResponse } from 'next/server';
 import { guardMutationRequest, readJsonBody } from '@/lib/auth/api-guard';
 import { requireApiPermission } from '@/lib/auth/session';
@@ -176,20 +177,23 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ error: 'Block start/end times must use HH:mm.' }, { status: 400 });
       }
 
-      if (kind !== 'override_hours' && !body.acknowledgeAffected) {
+      return runInTransaction(() => {
         const affected = findAffectedConfirmedBookings({
           date: exceptionDate,
-          tableId: tableId ?? undefined,
-          startLocal,
-          endLocal,
+          tableId: kind === 'override_hours' ? undefined : tableId ?? undefined,
+          startLocal: kind === 'override_hours' ? null : startLocal,
+          endLocal: kind === 'override_hours' ? null : endLocal,
         });
-        if (affected.length > 0) {
+        // Re-read under the same write lock as the closure. Never accept a blind acknowledgement.
+        const reviewed = Array.isArray(body.reviewed) ? body.reviewed : [];
+        if (affected.some(b => !reviewed.includes(b.id + ':' + b.version))) {
           return NextResponse.json(
             {
-              error: `${affected.length} confirmed booking(s) fall inside this closure/block. Review them before saving.`,
+              error: `${affected.length} confirmed booking(s) need review for this date or block. Review them before saving.`,
               code: 'affected_bookings',
               affected: affected.map((b) => ({
                 id: b.id,
+                version: b.version,
                 referenceCode: b.referenceCode,
                 name: b.name,
                 date: b.reservationDate,
@@ -200,29 +204,29 @@ export async function POST(req: NextRequest) {
             { status: 409 },
           );
         }
-      }
 
-      const exception = createServiceException({
-        exceptionDate,
-        kind: kind as ServiceExceptionKind,
-        startLocal,
-        endLocal,
-        tableId,
-        opensLocal,
-        closesLocal,
-        lastArrivalLocal,
-        reason,
-        actorUserId: auth.session.user.id,
+        const exception = createServiceException({
+          exceptionDate,
+          kind: kind as ServiceExceptionKind,
+          startLocal,
+          endLocal,
+          tableId,
+          opensLocal,
+          closesLocal,
+          lastArrivalLocal,
+          reason,
+          actorUserId: auth.session.user.id,
+        });
+        recordAuditEvent({
+          actorUserId: auth.session.user.id,
+          actorEmail: auth.session.user.email,
+          action: 'staff.exception.create',
+          entityType: 'service_exception',
+          entityId: exception.id,
+          summary: `Added ${exception.kind} on ${exception.exceptionDate}`,
+        });
+        return NextResponse.json({ exception }, { status: 201 });
       });
-      recordAuditEvent({
-        actorUserId: auth.session.user.id,
-        actorEmail: auth.session.user.email,
-        action: 'staff.exception.create',
-        entityType: 'service_exception',
-        entityId: exception.id,
-        summary: `Added ${exception.kind} on ${exception.exceptionDate}`,
-      });
-      return NextResponse.json({ exception }, { status: 201 });
     }
 
     return NextResponse.json({ error: 'Unsupported entity type.' }, { status: 400 });

@@ -47,7 +47,7 @@ export default function PrivacyPolicyPage() {
               2. How details are stored and used
             </h2>
             <p>
-              Reservations and enquiries submitted on this website are persisted in the cafe&apos;s server-side booking database so staff can manage availability, prevent double bookings, record status changes, and help you on arrival. Essential <code>HttpOnly</code> session cookies authenticate signed-in users (<code>pc_session</code>) and scope guest booking receipts (<code>pc_guest_receipt</code>). Reference codes and phone numbers alone cannot open another person&apos;s booking.
+              Reservations and enquiries submitted on this website are persisted in the cafe&apos;s server-side booking database so staff can manage availability, prevent double bookings, record status changes, and help you on arrival. Essential <code>HttpOnly</code> session cookies authenticate signed-in users (<code>pc_session</code>) and scope guest booking receipts (<code>pc_guest_receipt</code>). Guest access lasts up to 14 days in this browser and the latest booking replaces the previous receipt cookie. Reference codes and phone numbers alone cannot open another person&apos;s booking.
             </p>
           </section>
 
@@ -56,7 +56,7 @@ export default function PrivacyPolicyPage() {
               3. Optional WhatsApp & third-party services
             </h2>
             <p>
-              Choosing &ldquo;Book via WhatsApp&rdquo; or &ldquo;Discuss on WhatsApp&rdquo; opens a pre-filled WhatsApp message containing minimal booking details (reference code, name, contact number, date, time, party size, occasion, and seating preference) only when you tap Open WhatsApp. Private notes and receipt access links are never included in WhatsApp links. WhatsApp, Google Maps embeds/directions, and Instagram operate under their own privacy policies.
+              Choosing &ldquo;Book via WhatsApp&rdquo; or &ldquo;Discuss on WhatsApp&rdquo; opens a pre-filled WhatsApp message containing minimal booking details (reference code, name, contact number, date, time, party size, occasion, seating preference and any requested celebration arrangements) only when you tap Open WhatsApp. Private notes and receipt access links are never included in WhatsApp links. WhatsApp, Google Maps embeds/directions, and Instagram operate under their own privacy policies.
             </p>
           </section>
 
@@ -65,7 +65,7 @@ export default function PrivacyPolicyPage() {
               4. Notifications & service providers
             </h2>
             <p>
-              When you provide an email address for account recovery or reservation updates, transactional messages are queued through the cafe&apos;s configured email delivery provider. We do not sell customer data or share it for advertising.
+              We use your email address to send password reset links and reservation updates through the cafe&apos;s email provider. Booking emails are queued and may be retried if delivery fails. We do not sell customer data or share it for advertising.
             </p>
           </section>
 

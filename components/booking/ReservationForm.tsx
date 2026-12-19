@@ -25,6 +25,7 @@ import {
   parseTimeToMinutes,
 } from '@/lib/date-time';
 import {
+  normalizeIndianPhone,
   OCCASION_OPTIONS,
   SEATING_OPTIONS,
   type ValidationErrors,
@@ -99,7 +100,12 @@ function makeKey(): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
     return crypto.randomUUID();
   }
-  return `res-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+  // randomUUID requires a secure context, getRandomValues also works on LAN previews.
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  bytes[6] = (bytes[6] & 15) | 64;
+  bytes[8] = (bytes[8] & 63) | 128;
+  const hex = Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
+  return [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16), hex.slice(16, 20), hex.slice(20)].join('-');
 }
 
 export function ReservationForm({
@@ -131,6 +137,7 @@ export function ReservationForm({
   const [errors, setErrors] = useState<ValidationErrors>({});
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const latestRequest = useRef(0);
   const [copied, setCopied] = useState(false);
   const [receipt, setReceipt] = useState<ReceiptSummary | null>(null);
   const [showReview, setShowReview] = useState(false);
@@ -142,6 +149,7 @@ export function ReservationForm({
   const validGuests = Number.isSafeInteger(guestsNum) && guestsNum >= 1 && guestsNum <= 100 ? guestsNum : 2;
 
   const fetchAvailability = useCallback(async (targetDate: string, targetGuests: number, targetSeating: string) => {
+    const request = ++latestRequest.current;
     setLoadingAvail(true);
     setAvailError(null);
     try {
@@ -153,6 +161,7 @@ export function ReservationForm({
       });
       const res = await fetch(`/api/availability?${sp.toString()}`, { cache: 'no-store' });
       const data = (await res.json()) as AvailabilityPayload & { error?: string };
+      if (request !== latestRequest.current) return;
       if (!res.ok) {
         setAvailError(data.error || 'Could not load available times.');
         setAvailability(null);
@@ -167,15 +176,16 @@ export function ReservationForm({
         return data.slots.find((s) => s.mode !== 'none')?.time ?? '';
       });
     } catch {
+      if (request !== latestRequest.current) return;
       setAvailError('You appear to be offline or the server could not be reached. Please retry.');
       setAvailability(null);
     } finally {
-      setLoadingAvail(false);
+      if (request === latestRequest.current) setLoadingAvail(false);
     }
   }, []);
 
   useEffect(() => {
-    if (!date) return;
+    if (!date) { latestRequest.current++; setAvailability(null); setLoadingAvail(false); return; }
     fetchAvailability(date, validGuests, seating);
   }, [date, validGuests, seating, fetchAvailability]);
 
@@ -183,8 +193,8 @@ export function ReservationForm({
 
   const whatsappPreview = useMemo(() => {
     if (channel !== 'whatsapp' || !selectedSlot) return null;
-    const digits = phoneDigits.replace(/\D/g, '');
-    const normalizedPhone = digits.length === 10 && /^[6-9]/.test(digits) ? `+91${digits}` : '+919999999999';
+    const normalizedPhone = normalizeIndianPhone(phoneDigits);
+    if (!normalizedPhone) return null;
     try {
       return formatReservationMessage({
         name: name.trim() || 'Your Name',
@@ -220,7 +230,7 @@ export function ReservationForm({
       setErrors({ name: 'Enter your full name (at least 2 characters).' });
       return;
     }
-    if (!/^[6-9]\d{9}$/.test(phoneDigits.replace(/\D/g, '').replace(/^91/, '').replace(/^0/, ''))) {
+    if (!normalizeIndianPhone(phoneDigits)) {
       setErrors({ phoneDigits: 'Enter a valid 10-digit Indian mobile number starting with 6–9.' });
       return;
     }
@@ -322,7 +332,7 @@ export function ReservationForm({
             <p className="mt-1 text-sm text-muted">
               {isConfirmed
                 ? 'Your table is reserved in our diary. No WhatsApp message is needed.'
-                : receipt.sourceChannel === 'whatsapp'
+                : receipt.sourceChannel === 'whatsapp' && receipt.whatsappUrl
                   ? 'Your request is saved once under this reference. Open WhatsApp below and tap Send to chat with the cafe.'
                   : 'No WhatsApp message is required. We have saved your request and the cafe will confirm availability.'}
             </p>
@@ -356,6 +366,10 @@ export function ReservationForm({
           </div>
         </dl>
 
+        <details className="text-sm">
+          <summary className="cursor-pointer py-2 font-semibold">View or copy the saved message</summary>
+          <pre className="whitespace-pre-wrap break-words font-body">{receipt.message}</pre>
+        </details>
         <div className="flex flex-wrap gap-3">
           {receipt.linkedToAccount ? (
             <Link
@@ -465,7 +479,7 @@ export function ReservationForm({
               <span>Book via WhatsApp</span>
             </span>
             <span className="mt-0.5 text-xs text-muted">
-              Saves one reference first, then opens a ready message.
+              Save a reference, then choose whether to send a message.
             </span>
           </button>
         </div>
@@ -831,7 +845,7 @@ export function ReservationForm({
             {!showReview
               ? 'Review booking'
               : channel === 'whatsapp'
-                ? 'Save & Open WhatsApp'
+                ? 'Save WhatsApp request'
                 : instantEligible
                   ? 'Confirm table'
                   : 'Send booking request'}

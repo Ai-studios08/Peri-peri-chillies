@@ -107,8 +107,14 @@ export async function POST(req: NextRequest) {
     ? body.preferredTableIds.filter((v): v is string => typeof v === 'string' && v.length > 0)
     : undefined;
 
+  const key = (req.headers.get('idempotency-key') || '').trim();
+  if (key && !/^[a-zA-Z0-9_-]{16,100}$/.test(key)) {
+    return NextResponse.json({ error: 'Invalid submission identifier.' }, { status: 400 });
+  }
   try {
     const result = createReservationAtomically({
+      idempotencyScope: key ? 'staff:' + auth.session.user.id : null,
+      idempotencyKey: key || null,
       userId: null,
       actorRole: auth.session.user.role,
       kind,
@@ -130,6 +136,9 @@ export async function POST(req: NextRequest) {
       preferredTableIds,
     });
 
+    if (result.replayed) {
+      return NextResponse.json({ reservation: result.reservation, replayed: true });
+    }
     recordAuditEvent({
       actorUserId: auth.session.user.id,
       actorEmail: auth.session.user.email,
@@ -144,6 +153,7 @@ export async function POST(req: NextRequest) {
     if (err instanceof BookingError) {
       return NextResponse.json({ error: err.message, code: err.code }, { status: err.statusCode });
     }
+    console.error('booking.write_failed staff');
     return NextResponse.json({ error: 'Could not save booking.' }, { status: 500 });
   }
 }

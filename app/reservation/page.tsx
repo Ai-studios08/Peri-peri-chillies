@@ -1,6 +1,6 @@
 import React from 'react';
 import type { Metadata } from 'next';
-import Image from 'next/image';
+import { EditorialPhoto } from '@/components/brand/EditorialPhoto';
 import { Clock, MapPin, Phone } from 'lucide-react';
 import { ReservationForm } from '@/components/booking/ReservationForm';
 import { businessConfig } from '@/config/business';
@@ -57,21 +57,15 @@ export default async function ReservationPage({
                 Your table awaits.
               </h1>
               <p className="mt-3 text-base leading-relaxed text-muted">
-                Book directly online without opening WhatsApp, or save a reference first and continue on WhatsApp. Both channels feed into the same cafe diary.
+                Choose a time in Lucknow. We’ll show whether your table is confirmed or needs a reply.
               </p>
             </header>
 
             <div className="hidden overflow-hidden rounded-2xl border border-border bg-warm-white shadow-sm lg:block">
-              <Image
-                src="/images/hero-cafe-spread.webp"
-                alt="Cafe spread prepared for dine-in guests"
-                width={1376}
-                height={768}
-                className="aspect-[16/10] w-full object-cover"
-              />
+              <EditorialPhoto surface="hero" className="aspect-[16/10] w-full object-cover" sizes="(min-width: 1240px) 460px, 40vw" />
             </div>
 
-            <ul className="space-y-3 rounded-2xl border border-border bg-warm-white p-5 text-sm text-charcoal">
+            <ul className="hidden space-y-3 rounded-2xl border border-border bg-warm-white p-5 text-sm text-charcoal lg:block">
               <li className="flex items-start gap-2.5">
                 <Clock className="mt-0.5 h-4 w-4 shrink-0 text-chilli" aria-hidden="true" />
                 <span>{settings.hoursDisplay} (Asia/Kolkata IST)</span>

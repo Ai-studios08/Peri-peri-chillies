@@ -12,7 +12,7 @@ export function FloatingWhatsApp({
   const pathname = usePathname();
 
   if (
-    !whatsappUrl ||
+    !whatsappUrl || ['/', '/celebrations', '/reservation'].includes(pathname) ||
     pathname.startsWith('/admin') ||
     pathname.startsWith('/account') ||
     pathname.startsWith('/login') ||

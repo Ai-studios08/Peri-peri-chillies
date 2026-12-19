@@ -24,6 +24,9 @@ export const metadata: Metadata = buildPageMetadata({
   path: '/contact',
 });
 
+import { listServiceHours, resolveEffectiveScheduleForDate } from '@/lib/booking/inventory';
+import { getTodayKolkataDateString } from '@/lib/date-time';
+
 const weeklyHours = [
   'Monday',
   'Tuesday',
@@ -36,6 +39,8 @@ const weeklyHours = [
 
 export default function ContactPage() {
   const settings = getCafeSettings();
+  const today = resolveEffectiveScheduleForDate(getTodayKolkataDateString());
+  const weekly = listServiceHours();
   const contactFaqs = listFaqs(true);
   const whatsappUrl = buildGeneralWhatsAppEnquiryUrl({
     whatsappNumber: settings.whatsappNumber,
@@ -57,9 +62,8 @@ export default function ContactPage() {
           </h1>
           <CafeLiveStatus
             schedule={{
-              opens: settings.hoursOpens,
-              closes: settings.hoursCloses,
-              display: settings.hoursDisplay,
+              isOpen: today.isOpen, opens: today.opensLocal, closes: today.closesLocal,
+              display: today.isOpen ? today.opensLocal + '–' + today.closesLocal + ' IST' : 'Closed today',
             }}
           />
         </header>
@@ -155,7 +159,9 @@ export default function ContactPage() {
                   Weekly opening hours for Perii Chillies Ashiyana
                 </caption>
                 <tbody className="divide-y divide-border/70">
-                  {weeklyHours.map((day) => (
+                  {weeklyHours.map((day, index) => {
+                    const hours = weekly.find(h => h.dayOfWeek === (index + 1) % 7);
+                    return (
                     <tr key={day}>
                       <th
                         scope="row"
@@ -164,10 +170,10 @@ export default function ContactPage() {
                         {day}
                       </th>
                       <td className="py-1.5 text-right text-muted">
-                        {settings.hoursDisplay}
+                        {hours?.isOpen ? hours.opensLocal + '–' + hours.closesLocal : 'Closed'}
                       </td>
                     </tr>
-                  ))}
+                  ); })}
                 </tbody>
               </table>
             </div>

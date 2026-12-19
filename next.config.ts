@@ -2,9 +2,12 @@ import path from 'path';
 import type { NextConfig } from 'next';
 
 const nextConfig: NextConfig = {
+  // Keep production builds within the memory budget of a small host.
+  experimental: { cpus: 3 },
   outputFileTracingRoot: path.join(__dirname),
   serverExternalPackages: ['node:sqlite', 'sharp'],
   images: {
+    localPatterns: [{ pathname: '/brand/**' }],
     formats: ['image/avif', 'image/webp'],
   },
   async headers() {
@@ -37,8 +40,10 @@ const nextConfig: NextConfig = {
       { source: '/login', headers: privateHeaders },
       { source: '/register', headers: privateHeaders },
       { source: '/forgot-password', headers: privateHeaders },
-      { source: '/reset-password', headers: privateHeaders },
-      { source: '/api/:path*', headers: privateHeaders },
+      { source: '/reset-password', headers: [...privateHeaders, { key: 'Referrer-Policy', value: 'no-referrer' }] },
+      // The media handler checks approval and version before it permits caching.
+      { source: '/api/((?!media/).*)', headers: privateHeaders },
+      { source: '/api/media/:path*', headers: [{ key: 'X-Robots-Tag', value: 'noindex, nofollow' }] },
     ];
   },
 };

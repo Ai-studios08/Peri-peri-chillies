@@ -14,10 +14,14 @@ export async function GET(req: NextRequest) {
 
   const todayIST = getTodayKolkataDateString();
   const canReadAudit = hasPermission(auth.session.user.role, 'audit:read');
+  const stats = getAdminOverviewStats(todayIST);
   return NextResponse.json({
     todayIST,
-    stats: getAdminOverviewStats(todayIST),
-    recentReservations: listAllReservations({ status: 'pending' }).slice(0, 6),
+    stats: canReadAudit ? stats : {
+      activeTables: stats.activeTables, pendingReservations: stats.pendingReservations,
+      todayReservations: stats.todayReservations, upcomingGuests: stats.upcomingGuests,
+    },
+    recentReservations: listAllReservations({ status: 'pending', pageSize: 6 }),
     recentLogs: canReadAudit ? listAuditLogs(8) : [],
   });
 }

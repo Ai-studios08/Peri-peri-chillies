@@ -1,3 +1,4 @@
+import { recipe } from '@/lib/media/sizes.mjs';
 import crypto from 'node:crypto';
 import { getDb, runInTransaction } from '@/lib/db';
 import {
@@ -69,6 +70,27 @@ export function isSafeAssetPath(src: string): boolean {
   return /^\/api\/media\/asset-[a-z0-9-]+$/i.test(src);
 }
 
+// Only select approved media into public views. Never forward a raw persisted URL.
+const publicMedia = `m.id AS media_id, m.width AS media_width, m.height AS media_height,
+  m.version AS media_version, m.sha256 AS media_hash, m.alt_text AS media_alt, m.source_kind AS media_kind`;
+
+function publicPhoto(row: Record<string, unknown>) {
+  const version = recipe + '-' + row.media_version + '-' + String(row.media_hash).slice(0, 12);
+  return {
+    src: '/api/media/' + row.media_id + '?v=' + version + '&max=' + row.media_width,
+    width: Number(row.media_width), height: Number(row.media_height),
+    alt: (row.media_kind === 'illustration' ? 'Illustration of ' : '') + String(row.media_alt),
+  };
+}
+
+export function getEditorialPhoto(surface: 'hero' | 'about' | 'celebrations' | 'auth') {
+  const row = getDb().prepare(`
+    SELECT ${publicMedia} FROM media_placements p JOIN media_assets m ON m.id=p.asset_id
+    WHERE p.surface=? AND m.approval_status='approved' ORDER BY p.sort_order, p.created_at DESC LIMIT 1
+  `).get(surface);
+  return row ? publicPhoto(row) : null;
+}
+
 // -------- MENU ITEMS --------
 
 function mapMenuRow(row: Record<string, unknown>): AdminMenuItem {
@@ -105,24 +127,30 @@ export function listAllMenuItems(): AdminMenuItem[] {
  * in SQL BEFORE sorting, counting, featuring, or limiting.
  */
 export function listPublicMenuItems(options?: {
+  offset?: number;
   featuredOnly?: boolean;
   limit?: number;
 }): AdminMenuItem[] {
   const db = getDb();
-  const conditions = ['approved = 1', 'price_inr IS NOT NULL', 'is_available = 1'];
+  const conditions = ['i.approved = 1', 'price_inr IS NOT NULL', 'is_available = 1'];
   if (options?.featuredOnly) {
     conditions.push('featured_on_home = 1');
   }
   const limitSql =
     options?.limit && Number.isSafeInteger(options.limit) && options.limit > 0
-      ? `LIMIT ${options.limit}`
+      ? `LIMIT ${Math.min(options.limit, 501)} OFFSET ${Number.isSafeInteger(options.offset) ? Math.max(0, options.offset ?? 0) : 0}`
       : '';
   const rows = db
     .prepare(
-      `SELECT * FROM menu_items WHERE ${conditions.join(' AND ')} ORDER BY sort_order ASC, name ASC ${limitSql}`,
+      `SELECT i.*, ${publicMedia} FROM menu_items i LEFT JOIN media_assets m
+       ON m.id=i.asset_id AND m.approval_status='approved'
+       WHERE ${conditions.join(' AND ')} ORDER BY i.sort_order, i.name ${limitSql}`,
     )
     .all() as Array<Record<string, unknown>>;
-  return rows.map(mapMenuRow);
+  return rows.map(row => {
+    const photo = row.media_id ? publicPhoto(row) : null;
+    return mapMenuRow({ ...row, asset_id: row.media_id, image: photo?.src ?? '', alt: photo?.alt ?? '' });
+  });
 }
 
 export function getMenuItemById(id: string): AdminMenuItem | null {
@@ -199,10 +227,11 @@ export function validateMenuItemInput(
   if (diet !== 'veg' && diet !== 'non-veg' && diet !== 'unconfirmed') {
     return { ok: false, error: 'Invalid dietary label.' };
   }
-  if (!isSafeAssetPath(image)) {
+  const media = assetId && getDb().prepare('SELECT derivative_path FROM media_assets WHERE id=?').get(assetId);
+  if ((image || assetId) && (!media || !isSafeAssetPath(image) || media.derivative_path !== image)) {
     return { ok: false, error: 'Select a valid local or approved media library image.' };
   }
-  if (alt.length < 5 || alt.length > 200) {
+  if (image && (alt.length < 5 || alt.length > 200)) {
     return { ok: false, error: 'Alt text must be 5–200 characters.' };
   }
   const approved = Boolean(obj.approved);
@@ -356,10 +385,12 @@ export function listPublicGalleryPhotos(options?: {
       : '';
   const rows = db
     .prepare(
-      `SELECT * FROM gallery_photos WHERE ${conditions.join(' AND ')} ORDER BY sort_order ASC, id ASC ${limitSql}`,
+      `SELECT g.*, ${publicMedia} FROM gallery_photos g JOIN media_assets m
+       ON m.id=g.asset_id AND m.approval_status='approved'
+       WHERE ${conditions.join(' AND ')} ORDER BY g.sort_order, g.id ${limitSql}`,
     )
     .all() as Array<Record<string, unknown>>;
-  return rows.map(mapGalleryRow);
+  return rows.map(row => mapGalleryRow({ ...row, ...publicPhoto(row) }));
 }
 
 export function getGalleryPhotoById(id: string): AdminGalleryPhoto | null {
@@ -406,7 +437,9 @@ export function validateGalleryInput(
   const height = Number(obj.height ?? 900);
   const sortOrder = Number(obj.sortOrder ?? 100);
 
-  if (!isSafeAssetPath(src)) {
+  const media = assetId && getDb().prepare('SELECT * FROM media_assets WHERE id=?').get(assetId);
+  if (!media || media.derivative_path !== src || !isSafeAssetPath(src) ||
+      (sourceStatus === 'owner-approved' && media.approval_status !== 'approved')) {
     return { ok: false, error: 'Select a valid media asset path.' };
   }
   if (alt.length < 5 || alt.length > 200) {
@@ -433,8 +466,8 @@ export function validateGalleryInput(
       alt,
       caption,
       category,
-      width,
-      height,
+      width: Number(media.width),
+      height: Number(media.height),
       aspectClass,
       sourceStatus,
       featuredOnHome: Boolean(obj.featuredOnHome),

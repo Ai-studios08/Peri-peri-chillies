@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { CheckCircle2, Search, Shield, UserCheck, UserX } from 'lucide-react';
 import { ConfirmDialog } from '@/components/admin/ConfirmDialog';
 import type { AccountRole } from '@/lib/auth/permissions';
@@ -18,9 +18,11 @@ interface PendingAction {
 
 export function UsersManager({
   initialUsers,
+  initialMore,
   currentAdminId,
 }: {
   initialUsers: SafeUserRecord[];
+  initialMore: boolean;
   currentAdminId: string;
 }) {
   const [users, setUsers] = useState<SafeUserRecord[]>(initialUsers);
@@ -29,16 +31,32 @@ export function UsersManager({
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
 
-  const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return users.filter(
-      (u) =>
-        !q ||
-        u.name.toLowerCase().includes(q) ||
-        u.email.toLowerCase().includes(q) ||
-        u.role.toLowerCase().includes(q),
-    );
-  }, [users, search]);
+  const [page, setPage] = useState(1);
+  const [more, setMore] = useState(initialMore);
+  const [requested, setRequested] = useState(false);
+  const [loading, setLoading] = useState(false);
+  useEffect(() => {
+    if (!requested) return;
+    const controller = new AbortController();
+    setLoading(true);
+    const timer = setTimeout(async () => {
+      try {
+        const params = new URLSearchParams({ page: String(page), q: search });
+        const response = await fetch('/api/admin/users?' + params, { signal: controller.signal, cache: 'no-store' });
+        if (!response.ok) throw new Error();
+        const data = await response.json();
+        if (!controller.signal.aborted) {
+          setUsers(data.items);
+          setMore(data.hasMore);
+        }
+      } catch {
+        if (!controller.signal.aborted) setFeedback({ kind: 'err', text: 'Could not load accounts. Try again.' });
+      } finally {
+        if (!controller.signal.aborted) setLoading(false);
+      }
+    }, 250);
+    return () => { clearTimeout(timer); controller.abort(); };
+  }, [requested, page, search]);
 
   const executeChange = async () => {
     if (!pending) return;
@@ -94,11 +112,17 @@ export function UsersManager({
           id="admin-users-search"
           type="search"
           value={search}
-          onChange={(e) => setSearch(e.target.value)}
+          onChange={(e) => { setSearch(e.target.value); setPage(1); setRequested(true); }}
           placeholder="Search name, email or role"
           className="min-h-[44px] w-full rounded-xl border border-border bg-warm-white py-2 pr-3 pl-10 text-sm text-charcoal focus:border-chilli focus:outline-none"
         />
       </div>
+
+      <nav aria-label="Account pages" className="flex items-center gap-4 text-sm font-bold">
+        {page > 1 && <button className="min-h-11" disabled={loading} onClick={() => setPage(page - 1)}>Previous</button>}
+        <span role="status">{loading ? 'Loading…' : users.length ? 'Page ' + page : 'No matching accounts'}</span>
+        {more && <button className="min-h-11" disabled={loading} onClick={() => { setRequested(true); setPage(page + 1); }}>Next</button>}
+      </nav>
 
       {feedback && (
         <p
@@ -133,7 +157,7 @@ export function UsersManager({
             </tr>
           </thead>
           <tbody>
-            {filtered.map((user) => {
+            {users.map((user) => {
               const isSelf = user.id === currentAdminId;
               return (
                 <tr key={user.id}>

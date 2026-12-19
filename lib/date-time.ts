@@ -239,6 +239,6 @@ export function getCafeOpenStatus(
     label: isOpen ? 'Open Now' : 'Closed',
     detail: isOpen
       ? `Open today until ${formatMinutes12Hour(closeMinutes)} IST`
-      : `Opens at ${formatMinutes12Hour(openMinutes)} IST (${display})`,
+      : currentMinutes >= closeMinutes ? 'Closed for today' : `Opens at ${formatMinutes12Hour(openMinutes)} IST (${display})`,
   };
 }

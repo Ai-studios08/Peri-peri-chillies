@@ -77,6 +77,12 @@ export function resolveGuestAccessToken(
   };
 }
 
+export function canReissueGuestAccess(reservationId: string): boolean {
+  return !getDb().prepare(`
+    SELECT 1 FROM guest_access_tokens WHERE reservation_id = ? AND (revoked_at IS NOT NULL OR expires_at <= ?)
+  `).get(reservationId, new Date().toISOString());
+}
+
 export function revokeGuestTokensForReservation(reservationId: string): number {
   const db = getDb();
   const res = db

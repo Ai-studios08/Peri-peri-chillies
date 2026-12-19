@@ -11,6 +11,7 @@ import type {
 import type { SeatingArea, ServiceExceptionKind } from '@/lib/constants';
 
 interface AffectedBooking {
+  version: number;
   id: string;
   referenceCode: string;
   name: string;
@@ -34,6 +35,8 @@ export function TablesManager({
   const [feedback, setFeedback] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
   const [affected, setAffected] = useState<AffectedBooking[]>([]);
 
+  const [review, setReview] = useState<string | null>(null);
+  const [closing, setClosing] = useState(false);
   const [tableForm, setTableForm] = useState({
     code: '',
     label: '',
@@ -99,6 +102,7 @@ export function TablesManager({
   const toggleTableActive = async (tbl: DiningTableRecord, acknowledgeAffected = false) => {
     setFeedback(null);
     setAffected([]);
+    setReview(null);
     const res = await fetch('/api/admin/tables', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -152,34 +156,47 @@ export function TablesManager({
     await reload();
   };
 
-  const addException = async (e: React.FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    setFeedback(null);
-    setAffected([]);
-    const res = await fetch('/api/admin/tables', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        entity: 'exception',
-        ...excForm,
-        tableId: excForm.tableId || null,
-        startLocal: excForm.startLocal || null,
-        endLocal: excForm.endLocal || null,
-      }),
-    });
-    const data = await res.json();
-    if (res.status === 409 && data.code === 'affected_bookings') {
-      setAffected(data.affected || []);
-      setFeedback({ kind: 'err', text: data.error });
-      return;
+  const addException = async (e?: React.FormEvent<HTMLFormElement>) => {
+    e?.preventDefault();
+    if (closing) return;
+    const acknowledged = !e && review === JSON.stringify(excForm);
+    setClosing(true);
+    try {
+      setFeedback(null);
+      setAffected([]);
+      setReview(null);
+      const res = await fetch('/api/admin/tables', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          entity: 'exception',
+          reviewed: acknowledged ? affected.map(b => b.id + ':' + b.version) : [],
+          ...excForm,
+          tableId: excForm.tableId || null,
+          startLocal: excForm.startLocal || null,
+          endLocal: excForm.endLocal || null,
+        }),
+      });
+      const data = await res.json();
+      if (res.status === 409 && data.code === 'affected_bookings') {
+        setAffected(data.affected || []);
+        setReview(JSON.stringify(excForm));
+        window.scrollTo({ top: 0 });
+        setFeedback({ kind: 'err', text: data.error });
+        return;
+      }
+      if (!res.ok) {
+        setFeedback({ kind: 'err', text: data.error || 'Could not save closure/block.' });
+        return;
+      }
+      setExcForm((f) => ({ ...f, reason: '', startLocal: '', endLocal: '' }));
+      setFeedback({ kind: 'ok', text: `Added ${data.exception.kind} on ${data.exception.exceptionDate}.` });
+      await reload();
+    } catch {
+      setFeedback({ kind: 'err', text: 'Check the closures list before retrying.' });
+    } finally {
+      setClosing(false);
     }
-    if (!res.ok) {
-      setFeedback({ kind: 'err', text: data.error || 'Could not save closure/block.' });
-      return;
-    }
-    setExcForm((f) => ({ ...f, reason: '', startLocal: '', endLocal: '' }));
-    setFeedback({ kind: 'ok', text: `Added ${data.exception.kind} on ${data.exception.exceptionDate}.` });
-    await reload();
   };
 
   return (
@@ -201,6 +218,15 @@ export function TablesManager({
               </li>
             ))}
           </ul>
+          {review === JSON.stringify(excForm) && (
+            <div className="mt-3 space-y-2">
+              <p>Saving keeps these bookings confirmed. Contact each guest and arrange a change in the diary.</p>
+              <button type="button" disabled={closing} onClick={() => void addException()}
+                className="min-h-11 rounded-lg bg-chilli px-4 font-bold text-white">
+                Reviewed bookings · save {excForm.kind.replaceAll('_', ' ')} for {excForm.exceptionDate}
+              </button>
+            </div>
+          )}
         </div>
       )}
 
@@ -301,8 +327,8 @@ export function TablesManager({
       <section className="space-y-4 rounded-2xl border border-border bg-warm-white p-6">
         <h2 className="font-display text-xl font-bold text-charcoal">Closures, holidays & time blocks</h2>
         <form onSubmit={addException} className="grid gap-2.5 sm:grid-cols-3">
-          <input type="date" required value={excForm.exceptionDate} onChange={(e) => setExcForm((f) => ({ ...f, exceptionDate: e.target.value }))} className="min-h-[40px] rounded-lg border border-border px-3 text-sm" />
-          <select value={excForm.kind} onChange={(e) => setExcForm((f) => ({ ...f, kind: e.target.value as ServiceExceptionKind }))} className="min-h-[40px] rounded-lg border border-border px-3 text-sm">
+          <input type="date" aria-label="Exception date" required value={excForm.exceptionDate} onChange={(e) => setExcForm((f) => ({ ...f, exceptionDate: e.target.value }))} className="min-h-[40px] rounded-lg border border-border px-3 text-sm" />
+          <select aria-label="Exception type" value={excForm.kind} onChange={(e) => setExcForm((f) => ({ ...f, kind: e.target.value as ServiceExceptionKind, startLocal: '', endLocal: '', tableId: '' }))} className="min-h-[40px] rounded-lg border border-border px-3 text-sm">
             <option value="closed">Closed (full day)</option>
             <option value="holiday">Holiday</option>
             <option value="private_event">Private event</option>

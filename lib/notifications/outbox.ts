@@ -120,14 +120,14 @@ export function cancelStaleReservationNotifications(
         .prepare(`
           UPDATE notification_outbox
           SET status = 'cancelled', updated_at = ?
-          WHERE reservation_id = ? AND status = 'pending' AND event_key != ?
+          WHERE reservation_id = ? AND status IN ('pending', 'failed') AND event_key != ?
         `)
         .run(now, reservationId, excludeEventKey)
     : db
         .prepare(`
           UPDATE notification_outbox
           SET status = 'cancelled', updated_at = ?
-          WHERE reservation_id = ? AND status = 'pending'
+          WHERE reservation_id = ? AND status IN ('pending', 'failed')
         `)
         .run(now, reservationId);
   return Number(res.changes);
@@ -186,6 +186,14 @@ export async function processOutboxBatch(options?: {
 
   for (const row of dueRows) {
     const id = String(row.id);
+    // Compare-and-swap the due timestamp before yielding to SMTP. A crashed worker
+    // leaves a bounded lease. Never hold a SQLite transaction across network I/O.
+    const lease = new Date(nowDate.getTime() + 5 * 60_000).toISOString();
+    const claimed = db.prepare(`
+      UPDATE notification_outbox SET next_attempt_at = ?
+      WHERE id = ? AND status = 'pending' AND next_attempt_at = ? AND next_attempt_at <= ?
+    `).run(lease, id, String(row.next_attempt_at), nowIso);
+    if (!claimed.changes) continue;
     const attempts = Number(row.attempts) + 1;
     const maxAttempts = Number(row.max_attempts);
     const template = String(row.template);
@@ -219,22 +227,22 @@ export async function processOutboxBatch(options?: {
         text,
       },
       options?.provider,
-    );
+    ).catch(() => ({ ok: false, error: 'Delivery failed' }));
 
     const updatedAt = new Date().toISOString();
     if (result.ok) {
       db.prepare(`
         UPDATE notification_outbox
         SET status = 'sent', attempts = ?, sent_at = ?, last_error = NULL, updated_at = ?
-        WHERE id = ?
-      `).run(attempts, updatedAt, updatedAt, id);
+        WHERE id = ? AND status = 'pending' AND next_attempt_at = ?
+      `).run(attempts, updatedAt, updatedAt, id, lease);
       sent += 1;
     } else if (attempts >= maxAttempts) {
       db.prepare(`
         UPDATE notification_outbox
         SET status = 'failed', attempts = ?, last_error = ?, updated_at = ?
-        WHERE id = ?
-      `).run(attempts, (result.error || 'Delivery failed').slice(0, 300), updatedAt, id);
+        WHERE id = ? AND status = 'pending' AND next_attempt_at = ?
+      `).run(attempts, (result.error || 'Delivery failed').slice(0, 300), updatedAt, id, lease);
       failed += 1;
     } else {
       const backoffMs = Math.min(60 * 60_000, Math.pow(2, attempts) * 30_000);
@@ -242,8 +250,8 @@ export async function processOutboxBatch(options?: {
       db.prepare(`
         UPDATE notification_outbox
         SET attempts = ?, next_attempt_at = ?, last_error = ?, updated_at = ?
-        WHERE id = ?
-      `).run(attempts, nextAttemptAt, (result.error || 'Retry scheduled').slice(0, 300), updatedAt, id);
+        WHERE id = ? AND status = 'pending' AND next_attempt_at = ?
+      `).run(attempts, nextAttemptAt, (result.error || 'Retry scheduled').slice(0, 300), updatedAt, id, lease);
       retried += 1;
     }
   }

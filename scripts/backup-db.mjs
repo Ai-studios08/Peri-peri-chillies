@@ -1,7 +1,8 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { loadLocalEnv, openDatabase } from '../db/migrate.mjs';
+import { DatabaseSync } from 'node:sqlite';
+import { loadLocalEnv, resolveDatabasePath } from '../db/migrate.mjs';
 
 function collectStats(db) {
   const tables = db
@@ -34,11 +35,24 @@ function main() {
     throw new Error(`Refusing to overwrite existing backup file: ${backupPath}`);
   }
 
-  const { db, dbPath } = openDatabase();
+  // Opening a missing path in create mode would produce a successful empty backup.
+  const dbPath = resolveDatabasePath();
+  const db = new DatabaseSync(dbPath, { readOnly: true });
   try {
     const escaped = backupPath.replace(/'/g, "''");
     db.exec(`VACUUM INTO '${escaped}'`);
-    const stats = collectStats(db);
+    fs.chmodSync(backupPath, 0o600);
+    // Count the snapshot, since the live diary may already have newer bookings.
+    const snapshot = new DatabaseSync(backupPath, { readOnly: true });
+    let stats;
+    try {
+      stats = collectStats(snapshot);
+      if (!stats.tables.includes('reservations') || stats.integrity !== 'ok' || stats.fkIssuesCount) {
+        throw new Error('Invalid diary snapshot');
+      }
+    } finally {
+      snapshot.close();
+    }
     const bytes = fs.readFileSync(backupPath);
     const sha256 = crypto.createHash('sha256').update(bytes).digest('hex');
 
@@ -56,8 +70,6 @@ function main() {
       encoding: 'utf8',
       mode: 0o600,
     });
-    fs.chmodSync(backupPath, 0o600);
-
     console.log(`Backup created: ${backupPath}`);
     console.log(`Manifest created: ${manifestPath}`);
     console.log(JSON.stringify({ integrity: stats.integrity, fkIssuesCount: stats.fkIssuesCount, counts: stats.counts }));
@@ -66,4 +78,9 @@ function main() {
   }
 }
 
-main();
+try {
+  main();
+} catch {
+  console.error('Backup failed. Check database access, integrity, free space and a new target path.');
+  process.exitCode = 1;
+}

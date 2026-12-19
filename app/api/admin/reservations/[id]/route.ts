@@ -48,6 +48,10 @@ export async function PATCH(
       ? body.version
       : undefined;
 
+  if (expectedVersion === undefined) {
+    return NextResponse.json({ error: 'Refresh this booking before editing.' }, { status: 409 });
+  }
+
   const preferredTableIds = Array.isArray(body.preferredTableIds)
     ? body.preferredTableIds.filter((v): v is string => typeof v === 'string' && v.length > 0)
     : undefined;

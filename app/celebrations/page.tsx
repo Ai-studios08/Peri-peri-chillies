@@ -1,6 +1,6 @@
 import React from 'react';
 import type { Metadata } from 'next';
-import Image from 'next/image';
+import { EditorialPhoto } from '@/components/brand/EditorialPhoto';
 import Link from 'next/link';
 import { Cake, Heart, PartyPopper, Users } from 'lucide-react';
 import { CelebrationForm } from '@/components/booking/CelebrationForm';
@@ -52,19 +52,31 @@ export default async function CelebrationsPage() {
               Good times deserve good food.
             </h1>
             <p className="mt-3 text-base leading-relaxed text-muted sm:text-lg">
-              Enquire online or via WhatsApp for birthdays, kitty parties, anniversaries, and casual reunions. All group bookings remain pending until confirmed by the cafe.
+              Enquire online or via WhatsApp for birthdays, kitty parties, anniversaries, and casual reunions. Check your receipt for confirmation or next steps.
             </p>
           </div>
           <div className="overflow-hidden rounded-2xl border border-border bg-warm-white shadow-md lg:col-span-6">
-            <Image
-              src="/images/celebration-table.webp"
-              alt="Group cafe table set for a warm celebration"
-              width={1264}
-              height={848}
-              className="aspect-[16/10] w-full object-cover"
-            />
+            <EditorialPhoto surface="celebrations" className="aspect-[16/10] w-full object-cover" priority />
           </div>
         </header>
+
+        <section className="mx-auto max-w-[760px]">
+          <h2 className="font-display mb-4 text-2xl font-extrabold text-charcoal">
+            Send a celebration enquiry
+          </h2>
+          <CelebrationForm
+            initialUser={initialUser}
+            cafeInfo={{
+              hoursOpens: settings.hoursOpens,
+              hoursCloses: settings.hoursCloses,
+              hoursDisplay: settings.hoursDisplay,
+              phoneDisplay: settings.phoneDisplay,
+              phoneE164: settings.phoneE164,
+              whatsappConfirmed: settings.whatsappConfirmed,
+              directWhatsappUrl,
+            }}
+          />
+        </section>
 
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           {OCCASION_CARDS.map((card) => {
@@ -84,24 +96,6 @@ export default async function CelebrationsPage() {
             );
           })}
         </div>
-
-        <section className="mx-auto max-w-[760px]">
-          <h2 className="font-display mb-4 text-2xl font-extrabold text-charcoal">
-            Send a celebration enquiry
-          </h2>
-          <CelebrationForm
-            initialUser={initialUser}
-            cafeInfo={{
-              hoursOpens: settings.hoursOpens,
-              hoursCloses: settings.hoursCloses,
-              hoursDisplay: settings.hoursDisplay,
-              phoneDisplay: settings.phoneDisplay,
-              phoneE164: settings.phoneE164,
-              whatsappConfirmed: settings.whatsappConfirmed,
-              directWhatsappUrl,
-            }}
-          />
-        </section>
       </div>
     </div>
   );

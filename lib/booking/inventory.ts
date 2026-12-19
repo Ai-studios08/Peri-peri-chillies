@@ -307,7 +307,7 @@ export function updateServiceHours(hours: ServiceHourRecord[]): ServiceHourRecor
         !isValidTimeFormat(h.opensLocal) ||
         !isValidTimeFormat(h.closesLocal) ||
         !isValidTimeFormat(h.lastArrivalLocal) ||
-        h.opensLocal >= h.closesLocal
+        h.opensLocal >= h.closesLocal || h.lastArrivalLocal < h.opensLocal || h.lastArrivalLocal >= h.closesLocal
       ) {
         throw new Error('Invalid service hours entry.');
       }
@@ -375,6 +375,15 @@ export function createServiceException(
 ): ServiceExceptionRecord {
   if (!isValidDateFormat(input.exceptionDate)) {
     throw new Error('Invalid exception date.');
+  }
+  if ([input.startLocal, input.endLocal, input.opensLocal, input.closesLocal, input.lastArrivalLocal]
+        .some(value => value && !isValidTimeFormat(value)) ||
+      Boolean(input.startLocal) !== Boolean(input.endLocal) ||
+      (input.startLocal && input.endLocal && input.startLocal >= input.endLocal) ||
+      (input.kind === 'time_block' && !input.startLocal) ||
+      (input.kind === 'override_hours' && (!input.opensLocal || !input.closesLocal ||
+        !input.lastArrivalLocal || input.opensLocal > input.lastArrivalLocal || input.lastArrivalLocal >= input.closesLocal))) {
+    throw new Error('Enter valid opening, arrival and closing times in order.');
   }
   const id = `exc-${crypto.randomUUID().slice(0, 8)}`;
   const now = new Date().toISOString();
@@ -515,7 +524,7 @@ export function resolveEffectiveScheduleForDate(
   const timeBlocks = exceptions
     .filter(
       (e) =>
-        (e.kind === 'time_block' || e.kind === 'private_event' || e.kind === 'closed') &&
+        (e.kind === 'time_block' || e.kind === 'holiday' || e.kind === 'private_event' || e.kind === 'closed') &&
         (e.startLocal && e.endLocal || e.tableId),
     )
     .map((e) => ({

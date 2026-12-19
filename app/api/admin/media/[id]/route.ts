@@ -6,6 +6,7 @@ import {
   deleteMediaAsset,
   updateMediaAssetApproval,
 } from '@/lib/media/storage';
+import { runInTransaction } from '@/lib/db';
 import type { MediaApprovalStatus } from '@/lib/constants';
 
 export async function PATCH(
@@ -23,6 +24,23 @@ export async function PATCH(
   const body = bodyResult.data;
 
   const { id } = await context.params;
+  if (typeof body.surface === 'string') {
+    const surface = body.surface;
+    if (!['hero', 'about', 'celebrations', 'auth'].includes(surface)) {
+      return NextResponse.json({ error: 'Choose an editorial placement.' }, { status: 400 });
+    }
+    const ok = runInTransaction(db => {
+      if (!db.prepare("SELECT id FROM media_assets WHERE id=? AND approval_status='approved'").get(id)) return false;
+      db.prepare('DELETE FROM media_placements WHERE surface=? AND entity_id IS NULL').run(surface);
+      db.prepare('INSERT INTO media_placements (id, asset_id, surface, created_at) VALUES (?, ?, ?, ?)')
+        .run(crypto.randomUUID(), id, surface, new Date().toISOString());
+      return true;
+    });
+    if (!ok) return NextResponse.json({ error: 'Approve this asset before placing it.' }, { status: 409 });
+    recordAuditEvent({ actorUserId: auth.session.user.id, actorEmail: auth.session.user.email,
+      action: 'admin.media.place', entityType: 'media_asset', entityId: id, summary: 'Updated ' + surface });
+    return NextResponse.json({ ok });
+  }
   const status =
     body.approvalStatus === 'approved' ||
     body.approvalStatus === 'draft' ||

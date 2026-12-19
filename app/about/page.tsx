@@ -1,6 +1,6 @@
 import React from 'react';
 import type { Metadata } from 'next';
-import Image from 'next/image';
+import { EditorialPhoto } from '@/components/brand/EditorialPhoto';
 import Link from 'next/link';
 import {
   CalendarCheck,
@@ -44,13 +44,7 @@ export default function AboutPage() {
             </p>
           </div>
           <div className="overflow-hidden rounded-2xl border border-border bg-warm-white shadow-md lg:col-span-6">
-            <Image
-              src="/images/lifestyle-hangout.webp"
-              alt="Outdoor wooden cafe seating scene at golden hour"
-              width={1264}
-              height={848}
-              className="aspect-[3/2] w-full object-cover"
-            />
+            <EditorialPhoto surface="about" className="aspect-[3/2] w-full object-cover" priority />
           </div>
         </header>
 
