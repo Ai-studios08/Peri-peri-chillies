@@ -9,7 +9,7 @@ import { businessConfig } from '@/config/business';
 import { getCurrentSession } from '@/lib/auth/session';
 import { getCafeSettings } from '@/lib/repositories/content';
 import { getValidatedSiteOrigin, isIndexableSite } from '@/lib/seo';
-import { buildGeneralWhatsAppEnquiryUrl } from '@/lib/whatsapp';
+import { buildWhatsAppUrl } from '@/lib/whatsapp';
 import { SiteHeader } from '@/components/layout/SiteHeader';
 import { SiteFooter } from '@/components/layout/SiteFooter';
 import { MobileActionBar } from '@/components/layout/MobileActionBar';
@@ -17,21 +17,21 @@ import { FloatingWhatsApp } from '@/components/layout/FloatingWhatsApp';
 
 const bricolage = Bricolage_Grotesque({
   subsets: ['latin'],
-  weight: 'variable',
+  weight: ['500', '600', '700', '800'],
   variable: '--font-bricolage',
   display: 'swap',
 });
 
 const dmSans = DM_Sans({
   subsets: ['latin'],
-  weight: 'variable',
+  weight: ['400', '500', '600', '700'],
   variable: '--font-dm-sans',
   display: 'swap',
 });
 
 const cormorant = Cormorant_Garamond({
   subsets: ['latin'],
-  weight: '700',
+  weight: ['600', '700'],
   variable: '--font-cormorant',
   display: 'swap',
 });
@@ -42,30 +42,26 @@ export const viewport: Viewport = {
   themeColor: '#FFF3E2',
 };
 
-export async function generateMetadata(): Promise<Metadata> {
-  const settings = getCafeSettings();
-  const siteOrigin = getValidatedSiteOrigin();
-  const indexable = isIndexableSite({
-    publicLaunchApproved: settings.publicLaunchApproved,
-  });
-  return {
-    ...(siteOrigin ? { metadataBase: new URL(siteOrigin) } : {}),
-    title: {
-      default: 'Perii Chillies – Ashiyana | Food, Coffee & Table Bookings in Lucknow',
-      template: '%s | Perii Chillies – Ashiyana, Lucknow',
-    },
-    description:
-      'Visit Perii Chillies – Ashiyana inside Food Park Ashiyana, opposite NABARD, Lucknow. Book a table online or chat on WhatsApp, browse the menu and plan celebrations.',
-    robots: indexable
-      ? { index: true, follow: true }
-      : { index: false, follow: false },
-    openGraph: {
-      type: 'website',
-      locale: 'en_IN',
-      siteName: businessConfig.fullName,
-    },
-  };
-}
+const siteOrigin = getValidatedSiteOrigin();
+const indexable = isIndexableSite();
+
+export const metadata: Metadata = {
+  ...(siteOrigin ? { metadataBase: new URL(siteOrigin) } : {}),
+  title: {
+    default: 'Perii Chillies Cafe | Food, Coffee & Good Vibes in Ashiyana, Lucknow',
+    template: '%s | Perii Chillies – Ashiyana, Lucknow',
+  },
+  description:
+    'Visit Perii Chillies – Ashiyana inside Food Park Ashiyana, opposite NABARD, Lucknow. Flavourful cafe bites, coffee, open-air seating and easy WhatsApp table requests.',
+  robots: indexable
+    ? { index: true, follow: true }
+    : { index: false, follow: false },
+  openGraph: {
+    type: 'website',
+    locale: 'en_IN',
+    siteName: businessConfig.fullName,
+  },
+};
 
 export default async function RootLayout({
   children,
@@ -81,10 +77,15 @@ export default async function RootLayout({
         role: session.user.role,
       }
     : null;
-  const whatsappUrl = buildGeneralWhatsAppEnquiryUrl({
-    whatsappNumber: settings.whatsappNumber,
-    whatsappConfirmed: settings.whatsappConfirmed,
-  });
+  const whatsappUrl = buildWhatsAppUrl(
+    'Hello Perii Chillies! 🌶️ I found your website and had a quick question about visiting Ashiyana.',
+    {
+      whatsappNumber: settings.whatsappNumber,
+      demoMode: settings.demoMode,
+      whatsappConfirmed: settings.whatsappConfirmed,
+      allowDemoPreview: settings.allowDemoWhatsappPreview,
+    },
+  );
 
   return (
     <html
@@ -99,7 +100,7 @@ export default async function RootLayout({
           Skip to main content
         </a>
 
-        <SiteHeader initialUser={initialUser} whatsappUrl={whatsappUrl} />
+        <SiteHeader initialUser={initialUser} />
 
         <main id="main-content" className="flex-1 pb-20 md:pb-0">
           {children}
@@ -112,10 +113,10 @@ export default async function RootLayout({
             hoursDisplay: settings.hoursDisplay,
             tagline: settings.tagline,
             secondaryTagline: settings.secondaryTagline,
-            whatsappUrl,
+            demoMode: settings.demoMode,
           }}
         />
-        <MobileActionBar phoneE164={settings.phoneE164} whatsappUrl={whatsappUrl} />
+        <MobileActionBar phoneE164={settings.phoneE164} />
         <FloatingWhatsApp whatsappUrl={whatsappUrl} />
       </body>
     </html>

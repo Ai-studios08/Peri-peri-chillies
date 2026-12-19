@@ -1,17 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { isAllowedRequestOrigin, isJsonContentType } from '@/lib/auth/csrf';
 
-export function guardMutationRequest(
-  req: NextRequest,
-  options?: { requireJson?: boolean },
-): NextResponse | null {
+export function guardMutationRequest(req: NextRequest): NextResponse | null {
   if (!isAllowedRequestOrigin(req)) {
     return NextResponse.json(
       { error: 'Cross-origin request denied.' },
       { status: 403 },
     );
   }
-  if (options?.requireJson !== false && !isJsonContentType(req)) {
+  if (!isJsonContentType(req)) {
     return NextResponse.json(
       { error: 'Expected application/json request body.' },
       { status: 415 },

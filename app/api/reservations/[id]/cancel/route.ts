@@ -1,60 +1,44 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { guardMutationRequest } from '@/lib/auth/api-guard';
-import { getGuestAccessFromRequest } from '@/lib/auth/guest-access';
-import { canAccessReservation } from '@/lib/auth/permissions';
-import { getSessionFromRequest } from '@/lib/auth/session';
+import { isAllowedRequestOrigin } from '@/lib/auth/csrf';
+import { requireApiPermission } from '@/lib/auth/session';
 import { recordAuditEvent } from '@/lib/audit';
-import { BookingError, transitionReservationStatus } from '@/lib/booking/service';
-import { getReservationByIdForCustomer } from '@/lib/repositories/reservations';
+import { cancelReservationForUser } from '@/lib/repositories/reservations';
 
 export async function POST(
   req: NextRequest,
   context: { params: Promise<{ id: string }> },
 ) {
-  const guardError = guardMutationRequest(req, { requireJson: false });
-  if (guardError) return guardError;
+  if (!isAllowedRequestOrigin(req)) {
+    return NextResponse.json(
+      { error: 'Cross-origin request denied.' },
+      { status: 403 },
+    );
+  }
+
+  const auth = requireApiPermission(req, 'reservation:cancel_own');
+  if (!auth.ok) return auth.response;
 
   const { id } = await context.params;
-  const session = getSessionFromRequest(req);
-  const guestCap = getGuestAccessFromRequest(req);
+  const result = cancelReservationForUser(id, auth.session.user.id);
 
-  const target = getReservationByIdForCustomer(id);
-  const authorizedBySession =
-    session !== null && target !== null && canAccessReservation(session.user, target.userId);
-  const authorizedByGuest =
-    !session && guestCap !== null && guestCap.scope === 'manage' && guestCap.reservationId === id && target !== null;
-
-  if (!session && !guestCap) {
-    return NextResponse.json({ error: 'Authentication required.' }, { status: 401 });
-  }
-  if (!authorizedBySession && !authorizedByGuest) {
-    return NextResponse.json({ error: 'Reservation not found.' }, { status: 404 });
-  }
-
-  const isStaff = session?.user.role === 'admin' || session?.user.role === 'staff';
-  try {
-    const updated = transitionReservationStatus({
-      reservationId: id,
-      targetStatus: 'cancelled',
-      actorUserId: session?.user.id ?? null,
-      actorRole: session ? session.user.role : 'guest',
-      enforceCutoff: !isStaff,
-    });
-
-    recordAuditEvent({
-      actorUserId: session?.user.id ?? null,
-      actorEmail: session ? session.user.email : 'guest-receipt',
-      action: 'reservation.cancelled',
-      entityType: 'reservation',
-      entityId: updated.id,
-      summary: `Cancelled ${updated.referenceCode}`,
-    });
-
-    return NextResponse.json({ reservation: getReservationByIdForCustomer(updated.id) });
-  } catch (err) {
-    if (err instanceof BookingError) {
-      return NextResponse.json({ error: err.message, code: err.code }, { status: err.statusCode });
+  if (!result.ok) {
+    if (result.reason === 'not_found') {
+      return NextResponse.json({ error: 'Reservation not found.' }, { status: 404 });
     }
-    return NextResponse.json({ error: 'Could not cancel reservation.' }, { status: 500 });
+    return NextResponse.json(
+      { error: 'Only pending or confirmed requests can be cancelled.' },
+      { status: 409 },
+    );
   }
+
+  recordAuditEvent({
+    actorUserId: auth.session.user.id,
+    actorEmail: auth.session.user.email,
+    action: 'reservation.cancelled_by_customer',
+    entityType: 'reservation',
+    entityId: result.record.id,
+    summary: `Customer cancelled request ${result.record.referenceCode}`,
+  });
+
+  return NextResponse.json({ reservation: result.record });
 }

@@ -19,17 +19,6 @@ export const PUBLIC_ROUTES: readonly PublicRouteEntry[] = [
   { path: '/reservation-terms', changeFrequency: 'monthly', priority: 0.3 },
 ] as const;
 
-export const PRIVATE_DISALLOW_PATHS: readonly string[] = [
-  '/admin',
-  '/account',
-  '/login',
-  '/register',
-  '/forgot-password',
-  '/reset-password',
-  '/reservations',
-  '/api',
-] as const;
-
 const DISALLOWED_HOSTS = new Set([
   'localhost',
   '127.0.0.1',
@@ -42,7 +31,7 @@ const DISALLOWED_HOSTS = new Set([
 
 /**
  * Returns a validated public origin (without trailing slash) when configured,
- * or null when no real production domain is set or in local/staging runs.
+ * or null in private demo mode / when no real production domain is known.
  */
 export function getValidatedSiteOrigin(
   candidate: string | null | undefined = businessConfig.publicDomain ??
@@ -67,14 +56,15 @@ export function getValidatedSiteOrigin(
 }
 
 /**
- * Search indexing is enabled ONLY when publicLaunchApproved is explicitly true
- * AND a validated non-localhost production origin is configured.
- * Removing demo flags alone NEVER publishes an installation.
+ * Indexing is enabled ONLY when demoMode is off, public launch is approved,
+ * and a valid non-localhost production origin is configured.
  */
 export function isIndexableSite(options?: {
+  demoMode?: boolean;
   publicLaunchApproved?: boolean;
   publicDomain?: string | null;
 }): boolean {
+  const demoMode = options?.demoMode ?? businessConfig.demoMode;
   const publicLaunchApproved =
     options?.publicLaunchApproved ?? businessConfig.publicLaunchApproved;
   const origin =
@@ -82,7 +72,7 @@ export function isIndexableSite(options?: {
       ? getValidatedSiteOrigin(options.publicDomain)
       : getValidatedSiteOrigin();
 
-  return publicLaunchApproved && origin !== null;
+  return !demoMode && publicLaunchApproved && origin !== null;
 }
 
 export function buildPageMetadata(input: {
@@ -90,24 +80,23 @@ export function buildPageMetadata(input: {
   description: string;
   path: string;
   useTitleTemplate?: boolean;
-  ogImagePath?: string | null;
 }): Metadata {
   const origin = getValidatedSiteOrigin();
   const normalizedPath = input.path === '/' ? '/' : input.path;
-  const fullShareTitle =
-    input.useTitleTemplate === false
-      ? input.title
-      : `${input.title} | ${businessConfig.fullName}, Lucknow`;
+  const fullShareTitle = input.useTitleTemplate === false
+    ? input.title
+    : `${input.title} | ${businessConfig.fullName}, Lucknow`;
 
-  const shareImages =
-    origin && input.ogImagePath
-      ? [
-          {
-            url: `${origin}${input.ogImagePath}`,
-            alt: `${businessConfig.fullName}`,
-          },
-        ]
-      : undefined;
+  const shareImages = origin
+    ? [
+        {
+          url: `${origin}/images/hero-cafe-spread.webp`,
+          width: 1376,
+          height: 768,
+          alt: 'Illustrative cafe spread for Perii Chillies Ashiyana',
+        },
+      ]
+    : undefined;
 
   return {
     title:
@@ -128,9 +117,7 @@ export function buildPageMetadata(input: {
       siteName: businessConfig.fullName,
       title: fullShareTitle,
       description: input.description,
-      ...(origin
-        ? { url: `${origin}${normalizedPath === '/' ? '' : normalizedPath}` }
-        : {}),
+      ...(origin ? { url: `${origin}${normalizedPath === '/' ? '' : normalizedPath}` } : {}),
       ...(shareImages ? { images: shareImages } : {}),
     },
     twitter: {

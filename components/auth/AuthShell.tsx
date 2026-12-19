@@ -1,5 +1,5 @@
 import React from 'react';
-import { EditorialPhoto } from '@/components/brand/EditorialPhoto';
+import Image from 'next/image';
 import { BrandLockup } from '@/components/brand/BrandLogo';
 
 interface AuthShellProps {
@@ -26,7 +26,14 @@ export function AuthShell({ eyebrow, title, subtitle, children }: AuthShellProps
           </div>
 
           <div className="mt-8 overflow-hidden rounded-2xl border border-cream/15">
-            <EditorialPhoto surface="auth" className="aspect-[16/10] w-full object-cover opacity-90" sizes="360px" />
+            <Image
+              src="/images/hero-cafe-spread.webp"
+              alt="Illustrative cafe spread for Perii Chillies Ashiyana"
+              width={1376}
+              height={768}
+              sizes="40vw"
+              className="aspect-[16/10] w-full object-cover opacity-90"
+            />
           </div>
         </div>
 

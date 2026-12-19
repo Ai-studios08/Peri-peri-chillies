@@ -1,11 +1,10 @@
-import { addDaysKolkata, getTodayKolkataDateString } from '@/lib/date-time';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { closeDbForTests, getDb } from '@/lib/db';
 import { openDatabase, runMigrations } from '../db/migrate.mjs';
-import { bootstrapDatabase } from '../db/seed.mjs';
+import { seedDatabase } from '../db/seed.mjs';
 import { hashPassword, verifyPassword } from '@/lib/auth/crypto';
 import { canAccessReservation, hasPermission } from '@/lib/auth/permissions';
 import { safeNextPath } from '@/lib/auth/redirect';
@@ -23,8 +22,8 @@ import {
   findAuthUserByEmail,
   registerCustomerAccount,
 } from '@/lib/repositories/users';
-import { transitionReservationStatus } from '@/lib/booking/service';
 import {
+  adminUpdateReservation,
   cancelReservationForUser,
   createReservationRecord,
   listAllReservations,
@@ -38,9 +37,8 @@ import {
   deleteGalleryPhoto,
   deleteMenuItem,
   getCafeSettings,
-  listAllGalleryPhotos,
-  listPublicGalleryPhotos,
   listFaqs,
+  listGalleryPhotos,
   listPublicMenuItems,
   updateCafeSettings,
   updateMenuItem,
@@ -66,37 +64,28 @@ afterEach(() => {
 });
 
 describe('Database migrations and idempotent seeding', () => {
-  it('applies clean migrations and bootstraps baseline settings idempotently without sample data', () => {
+  it('applies clean migrations and seeds baseline cafe content idempotently', () => {
     const { db } = openDatabase(dbFile);
-    try {
-      const firstRun = runMigrations(db);
-      expect(firstRun).toEqual([
-        '001_initial_schema.sql',
-        '002_add_rate_limits_and_indexes.sql',
-        '003_live_reservation_service.sql',
-        '004_media_and_diary.sql',
-      ]);
-      bootstrapDatabase(db);
-      const secondRun = runMigrations(db);
-      expect(secondRun).toEqual([]);
-      bootstrapDatabase(db);
+    const firstRun = runMigrations(db);
+    expect(firstRun).toEqual([
+      '001_initial_schema.sql',
+      '002_add_rate_limits_and_indexes.sql',
+    ]);
+    seedDatabase(db);
+    const secondRun = runMigrations(db);
+    expect(secondRun).toEqual([]);
+    seedDatabase(db);
 
-      const menuCount = db.prepare('SELECT COUNT(*) AS c FROM menu_items').get() as { c: number };
-      const galleryCount = db.prepare('SELECT COUNT(*) AS c FROM gallery_photos').get() as { c: number };
-      const faqCount = db.prepare('SELECT COUNT(*) AS c FROM faqs').get() as { c: number };
-      const hoursCount = db.prepare('SELECT COUNT(*) AS c FROM service_hours').get() as { c: number };
-      const policyCount = db.prepare('SELECT COUNT(*) AS c FROM booking_policies').get() as { c: number };
-      expect(menuCount.c).toBe(0);
-      expect(galleryCount.c).toBe(0);
-      expect(faqCount.c).toBe(0);
-      expect(hoursCount.c).toBe(7);
-      expect(policyCount.c).toBe(1);
-    } finally {
-      db.close();
-    }
+    const menuCount = db.prepare('SELECT COUNT(*) AS c FROM menu_items').get() as { c: number };
+    const galleryCount = db.prepare('SELECT COUNT(*) AS c FROM gallery_photos').get() as { c: number };
+    const faqCount = db.prepare('SELECT COUNT(*) AS c FROM faqs').get() as { c: number };
+    expect(menuCount.c).toBe(7);
+    expect(galleryCount.c).toBe(9);
+    expect(faqCount.c).toBe(6);
+    db.close();
   });
 
-  it('upgrades from v001 through v004 while preserving pre-existing users and reservations', () => {
+  it('upgrades from v001 to v002 while preserving pre-existing users and reservations', () => {
     const { db } = openDatabase(dbFile);
     expect(runMigrations(db, { maxVersion: 1 })).toEqual(['001_initial_schema.sql']);
 
@@ -114,20 +103,12 @@ describe('Database migrations and idempotent seeding', () => {
       ) VALUES ('r-old', 'PCT-LEGACY-01', 'u-old', 'reservation', 'Legacy Guest', '+919876543210', '2026-12-25', '19:00', '7:00 PM', 4, 'Birthday', 'No Preference', 'confirmed', ?, ?)
     `).run(now, now);
 
-    expect(runMigrations(db)).toEqual([
-      '002_add_rate_limits_and_indexes.sql',
-      '003_live_reservation_service.sql',
-      '004_media_and_diary.sql',
-    ]);
+    expect(runMigrations(db)).toEqual(['002_add_rate_limits_and_indexes.sql']);
 
     const preservedUser = db.prepare('SELECT email, role FROM users WHERE id = ?').get('u-old') as { email: string; role: string };
-    const preservedRes = db.prepare('SELECT reference_code, status, source_channel FROM reservations WHERE id = ?').get('r-old') as { reference_code: string; status: string; source_channel: string };
+    const preservedRes = db.prepare('SELECT reference_code, status FROM reservations WHERE id = ?').get('r-old') as { reference_code: string; status: string };
     expect(preservedUser).toEqual({ email: 'legacy@example.test', role: 'customer' });
-    expect(preservedRes).toEqual({
-      reference_code: 'PCT-LEGACY-01',
-      status: 'confirmed',
-      source_channel: 'legacy_unknown',
-    });
+    expect(preservedRes).toEqual({ reference_code: 'PCT-LEGACY-01', status: 'confirmed' });
     db.close();
   });
 });
@@ -151,7 +132,7 @@ describe('Auth crypto, redirects, permissions, and session lifecycle', () => {
     expect(safeNextPath('/login')).toBe('/account');
   });
 
-  it('enforces permission matrix strictly for guest, customer, staff, and admin', () => {
+  it('enforces permission matrix strictly for guest, customer, and admin', () => {
     expect(hasPermission('guest', 'public_content:read')).toBe(true);
     expect(hasPermission('guest', 'reservation:create')).toBe(true);
     expect(hasPermission('guest', 'reservation:read_own')).toBe(false);
@@ -159,17 +140,8 @@ describe('Auth crypto, redirects, permissions, and session lifecycle', () => {
 
     expect(hasPermission('customer', 'reservation:read_own')).toBe(true);
     expect(hasPermission('customer', 'reservation:cancel_own')).toBe(true);
-    expect(hasPermission('customer', 'reservation:reschedule_own')).toBe(true);
     expect(hasPermission('customer', 'menu:manage')).toBe(false);
     expect(hasPermission('customer', 'users:manage')).toBe(false);
-
-    expect(hasPermission('staff', 'admin:access')).toBe(true);
-    expect(hasPermission('staff', 'reservation:manage_all')).toBe(true);
-    expect(hasPermission('staff', 'tables:manage')).toBe(true);
-    expect(hasPermission('staff', 'schedule:manage')).toBe(true);
-    expect(hasPermission('staff', 'users:manage')).toBe(false);
-    expect(hasPermission('staff', 'settings:manage')).toBe(false);
-    expect(hasPermission('staff', 'audit:read')).toBe(false);
 
     expect(hasPermission('admin', 'admin:access')).toBe(true);
     expect(hasPermission('admin', 'menu:manage')).toBe(true);
@@ -279,7 +251,7 @@ describe('Reservation ownership and admin CRUD persistence', () => {
       kind: 'reservation',
       name: 'Alice',
       phoneE164: '+919876543211',
-      reservationDate: addDaysKolkata(getTodayKolkataDateString(), 2),
+      reservationDate: '2026-12-26',
       arrivalTime: '19:00',
       arrivalTimeLabel: '7:00 PM',
       guests: 2,
@@ -291,7 +263,7 @@ describe('Reservation ownership and admin CRUD persistence', () => {
       kind: 'celebration',
       name: 'Guest Group',
       phoneE164: '+919876543213',
-      reservationDate: addDaysKolkata(getTodayKolkataDateString(), 3),
+      reservationDate: '2026-12-27',
       arrivalTime: '20:00',
       arrivalTimeLabel: '8:00 PM',
       guests: 10,
@@ -310,27 +282,11 @@ describe('Reservation ownership and admin CRUD persistence', () => {
     const allowedCancel = cancelReservationForUser(resA.id, custA.user.id);
     expect(allowedCancel.ok).toBe(true);
 
-    // Cancelled bookings cannot be revived to confirmed by staff
-    expect(() =>
-      transitionReservationStatus({
-        reservationId: resA.id,
-        targetStatus: 'confirmed',
-        actorUserId: null,
-        actorRole: 'admin',
-      }),
-    ).toThrow(/Cannot move a cancelled/);
-
-    // Note update on cancelled booking works without changing status
-    const noteUpdated = transitionReservationStatus({
-      reservationId: resA.id,
-      targetStatus: 'cancelled',
-      adminNote: 'Cancelled per guest request',
-      internalNote: 'Operator logged reason',
-      actorUserId: null,
-      actorRole: 'admin',
+    const updated = adminUpdateReservation(resA.id, {
+      status: 'confirmed',
+      adminNote: 'Window table ready',
     });
-    expect(noteUpdated.adminNote).toBe('Cancelled per guest request');
-    expect(noteUpdated.internalNote).toBe('Operator logged reason');
+    expect(updated?.adminNote).toBe('Window table ready');
     expect(listAllReservations()).toHaveLength(2);
   });
 
@@ -357,8 +313,6 @@ describe('Reservation ownership and admin CRUD persistence', () => {
       alt: 'Illustrative glass of cold brew over ice',
       featuredOnHome: true,
       approved: true,
-      isAvailable: true,
-      sortOrder: 100,
     });
     expect(listPublicMenuItems().some((i) => i.id === createdMenu.id)).toBe(true);
 
@@ -366,8 +320,7 @@ describe('Reservation ownership and admin CRUD persistence', () => {
     expect(deleteMenuItem(createdMenu.id)).toBe(true);
 
     const photo = createGalleryPhoto({
-      src: '/api/media/asset-menu-pasta',
-      assetId: 'asset-menu-pasta',
+      src: '/images/menu-pasta.webp',
       alt: 'Illustrative pasta plate',
       caption: 'Test gallery pasta',
       category: 'Food',
@@ -376,14 +329,8 @@ describe('Reservation ownership and admin CRUD persistence', () => {
       aspectClass: 'aspect-[4/3]',
       sourceStatus: 'owner-approved',
       featuredOnHome: false,
-      sortOrder: 100,
     });
-    expect(listAllGalleryPhotos().some((p) => p.id === photo.id)).toBe(true);
-    expect(listPublicGalleryPhotos()).toHaveLength(0);
-    getDb().exec("UPDATE media_assets SET approval_status='approved' WHERE id='asset-menu-pasta'");
-    expect(listPublicGalleryPhotos()[0]).toMatchObject({ width: 1200, height: 896 });
-    getDb().exec("UPDATE media_assets SET approval_status='draft' WHERE id='asset-menu-pasta'");
-    expect(listPublicGalleryPhotos()).toHaveLength(0);
+    expect(listGalleryPhotos().some((p) => p.id === photo.id)).toBe(true);
     expect(deleteGalleryPhoto(photo.id)).toBe(true);
 
     const faq = createFaq({
@@ -392,7 +339,7 @@ describe('Reservation ownership and admin CRUD persistence', () => {
       sortOrder: 90,
       isPublished: true,
     });
-    expect(listFaqs(true).some((f) => f.id === faq.id)).toBe(true);
+    expect(listFaqs({ publishedOnly: true }).some((f) => f.id === faq.id)).toBe(true);
     expect(deleteFaq(faq.id)).toBe(true);
 
     const currentSettings = getCafeSettings();

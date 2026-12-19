@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { guardMutationRequest, readJsonBody } from '@/lib/auth/api-guard';
-import { isAccountRole, type AccountRole } from '@/lib/auth/permissions';
+import { AccountRole } from '@/lib/auth/permissions';
 import { requireApiPermission } from '@/lib/auth/session';
 import { recordAuditEvent } from '@/lib/audit';
 import { adminUpdateUserAccess } from '@/lib/repositories/users';
@@ -21,11 +21,8 @@ export async function PATCH(
 
   const update: { role?: AccountRole; isActive?: boolean } = {};
   if (body.role !== undefined) {
-    if (typeof body.role !== 'string' || !isAccountRole(body.role)) {
-      return NextResponse.json(
-        { error: 'Role must be customer, staff, or admin.' },
-        { status: 400 },
-      );
+    if (body.role !== 'customer' && body.role !== 'admin') {
+      return NextResponse.json({ error: 'Role must be customer or admin.' }, { status: 400 });
     }
     update.role = body.role;
   }
@@ -63,7 +60,7 @@ export async function PATCH(
     action: 'admin.user.access_updated',
     entityType: 'user',
     entityId: result.user.id,
-    summary: `Updated user role=${result.user.role}, active=${result.user.isActive}, sessionsRevoked=${result.revokedSessions}`,
+    summary: `Updated ${result.user.email}: role=${result.user.role}, active=${result.user.isActive}, sessionsRevoked=${result.revokedSessions}`,
   });
 
   return NextResponse.json({

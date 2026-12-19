@@ -1,17 +1,17 @@
 import React from 'react';
 import { UsersManager } from '@/components/admin/UsersManager';
 import { requireAdminPageSession } from '@/lib/auth/page-guard';
-import { listUserPage } from '@/lib/repositories/users';
+import { listAllUsers } from '@/lib/repositories/users';
 
 export const dynamic = 'force-dynamic';
 
 export default async function AdminUsersPage() {
-  const session = await requireAdminPageSession('/admin/users', 'users:manage');
+  const session = await requireAdminPageSession('/admin/users');
   if (!session) {
     return null;
   }
 
-  const users = listUserPage();
+  const users = listAllUsers();
 
   return (
     <div className="space-y-6">
@@ -27,7 +27,7 @@ export default async function AdminUsersPage() {
         </p>
       </header>
 
-      <UsersManager initialUsers={users.items} initialMore={users.hasMore} currentAdminId={session.user.id} />
+      <UsersManager initialUsers={users} currentAdminId={session.user.id} />
     </div>
   );
 }

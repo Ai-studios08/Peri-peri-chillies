@@ -12,8 +12,7 @@ export interface CafeOpenStatus {
   detail: string;
 }
 
-export const IST_TZ = businessConfig.timezone;
-const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
+const IST_TZ = businessConfig.timezone;
 
 /**
  * Extracts calendar components in Asia/Kolkata regardless of browser/server timezone.
@@ -25,7 +24,6 @@ export function getKolkataParts(now: Date = new Date()): {
   hour: number;
   minute: number;
   dateStr: string;
-  weekday: number;
 } {
   const formatter = new Intl.DateTimeFormat('en-CA', {
     timeZone: IST_TZ,
@@ -51,15 +49,13 @@ export function getKolkataParts(now: Date = new Date()): {
   const minute = get('minute');
 
   const pad = (n: number) => String(n).padStart(2, '0');
-  const dateStr = `${year}-${pad(month)}-${pad(day)}`;
   return {
     year,
     month,
     day,
     hour,
     minute,
-    dateStr,
-    weekday: getWeekdayInKolkata(dateStr),
+    dateStr: `${year}-${pad(month)}-${pad(day)}`,
   };
 }
 
@@ -78,38 +74,19 @@ export function isValidDateFormat(dateStr: string): boolean {
   );
 }
 
-/**
- * Returns 0 (Sunday) through 6 (Saturday) for a calendar date string in IST.
- */
-export function getWeekdayInKolkata(dateStr: string): number {
-  if (!isValidDateFormat(dateStr)) return 0;
-  const [y, m, d] = dateStr.split('-').map(Number);
-  return new Date(Date.UTC(y, m - 1, d, 12, 0, 0)).getUTCDay();
-}
-
-export function addDaysKolkata(dateStr: string, days: number): string {
-  const [y, m, d] = dateStr.split('-').map(Number);
-  const dt = new Date(Date.UTC(y, m - 1, d + days, 12, 0, 0));
-  const pad = (n: number) => String(n).padStart(2, '0');
-  return `${dt.getUTCFullYear()}-${pad(dt.getUTCMonth() + 1)}-${pad(dt.getUTCDate())}`;
-}
-
 export function isPastKolkataDate(dateStr: string, now: Date = new Date()): boolean {
   if (!isValidDateFormat(dateStr)) return true;
   return dateStr < getTodayKolkataDateString(now);
 }
 
 export function parseTimeToMinutes(hhmm: string): number {
-  const match = /^(?:([01]\d|2[0-3]):([0-5]\d)|24:00)$/.exec(hhmm);
+  const match = /^(\d{2}):(\d{2})$/.exec(hhmm);
   if (!match) {
     throw new Error(`Invalid time string: ${hhmm}`);
   }
-  if (hhmm === '24:00') return 24 * 60;
-  return Number(match[1]) * 60 + Number(match[2]);
-}
-
-export function isValidTimeFormat(hhmm: string): boolean {
-  return /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(hhmm);
+  const h = Number(match[1]);
+  const m = Number(match[2]);
+  return h * 60 + m;
 }
 
 export function formatMinutes12Hour(totalMinutes: number): string {
@@ -127,25 +104,8 @@ export function formatMinutes24Hour(totalMinutes: number): string {
 }
 
 /**
- * Converts a local Asia/Kolkata date + HH:mm time to an exact UTC ISO string.
- * India observes IST (UTC+05:30) year-round with no DST.
+ * Formats YYYY-MM-DD cleanly for WhatsApp message readability (e.g., Sat, 28 Nov 2026).
  */
-export function istLocalToUtcIso(dateStr: string, hhmm: string): string {
-  if (!isValidDateFormat(dateStr)) {
-    throw new Error(`Invalid date string: ${dateStr}`);
-  }
-  const minutes = parseTimeToMinutes(hhmm);
-  const [y, m, d] = dateStr.split('-').map(Number);
-  const utcMs =
-    Date.UTC(y, m - 1, d, Math.floor(minutes / 60), minutes % 60, 0, 0) -
-    IST_OFFSET_MS;
-  return new Date(utcMs).toISOString();
-}
-
-export function addMinutesToUtcIso(utcIso: string, minutes: number): string {
-  return new Date(Date.parse(utcIso) + minutes * 60_000).toISOString();
-}
-
 export function formatDateForDisplay(dateStr: string): string {
   if (!isValidDateFormat(dateStr)) return dateStr;
   const [y, m, d] = dateStr.split('-').map(Number);
@@ -159,17 +119,6 @@ export function formatDateForDisplay(dateStr: string): string {
   }).format(utcDate);
 }
 
-export function formatUtcToIstLabel(utcIso: string): string {
-  const date = new Date(utcIso);
-  if (Number.isNaN(date.getTime())) return utcIso;
-  return new Intl.DateTimeFormat('en-IN', {
-    timeZone: IST_TZ,
-    hour: 'numeric',
-    minute: '2-digit',
-    hour12: true,
-  }).format(date);
-}
-
 /**
  * Generates arrival time slots in configurable intervals from opening time
  * up to lastArrival, disabling elapsed slots for today in Asia/Kolkata.
@@ -179,33 +128,29 @@ export function generateArrivalTimeSlots(options: {
   opens?: string;
   lastArrival?: string;
   intervalMinutes?: number;
-  minNoticeMinutes?: number;
   now?: Date;
 }): TimeSlot[] {
   const {
     selectedDateStr,
     opens = businessConfig.hours.opens,
-    lastArrival = businessConfig.booking.defaultLastArrival,
+    lastArrival = businessConfig.booking.demoLastArrival,
     intervalMinutes = businessConfig.booking.intervalMinutes,
-    minNoticeMinutes = 0,
     now = new Date(),
   } = options;
 
-  if (!isValidDateFormat(selectedDateStr)) return [];
-
   const openMinutes = parseTimeToMinutes(opens);
   const lastMinutes = parseTimeToMinutes(lastArrival);
+  const kolkataNow = getKolkataParts(now);
+  const isToday = selectedDateStr === kolkataNow.dateStr;
   const isPast = isPastKolkataDate(selectedDateStr, now);
-  const cutoffMs = now.getTime() + minNoticeMinutes * 60_000;
+  const currentMinutes = kolkataNow.hour * 60 + kolkataNow.minute;
 
   const slots: TimeSlot[] = [];
   for (let m = openMinutes; m <= lastMinutes; m += intervalMinutes) {
-    const value = formatMinutes24Hour(m);
-    const slotUtcMs = Date.parse(istLocalToUtcIso(selectedDateStr, value));
     slots.push({
-      value,
+      value: formatMinutes24Hour(m),
       label: formatMinutes12Hour(m),
-      disabled: isPast || slotUtcMs <= cutoffMs,
+      disabled: isPast || (isToday && m <= currentMinutes),
     });
   }
   return slots;
@@ -216,15 +161,8 @@ export function generateArrivalTimeSlots(options: {
  */
 export function getCafeOpenStatus(
   now: Date = new Date(),
-  schedule?: { isOpen?: boolean; opens?: string; closes?: string; display?: string; reason?: string },
+  schedule?: { opens?: string; closes?: string; display?: string },
 ): CafeOpenStatus {
-  if (schedule?.isOpen === false) {
-    return {
-      isOpen: false,
-      label: 'Closed',
-      detail: schedule.reason || `Closed today (${schedule.display ?? businessConfig.hours.display})`,
-    };
-  }
   const opens = schedule?.opens ?? businessConfig.hours.opens;
   const closes = schedule?.closes ?? businessConfig.hours.closes;
   const display = schedule?.display ?? businessConfig.hours.display;
@@ -239,6 +177,6 @@ export function getCafeOpenStatus(
     label: isOpen ? 'Open Now' : 'Closed',
     detail: isOpen
       ? `Open today until ${formatMinutes12Hour(closeMinutes)} IST`
-      : currentMinutes >= closeMinutes ? 'Closed for today' : `Opens at ${formatMinutes12Hour(openMinutes)} IST (${display})`,
+      : `Opens at ${formatMinutes12Hour(openMinutes)} IST (${display})`,
   };
 }

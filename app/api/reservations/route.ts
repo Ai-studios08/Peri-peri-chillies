@@ -1,21 +1,13 @@
-import crypto from 'node:crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import { guardMutationRequest, readJsonBody } from '@/lib/auth/api-guard';
-import {
-  canReissueGuestAccess,
-  issueGuestAccessToken,
-  setGuestReceiptCookie,
-} from '@/lib/auth/guest-access';
 import { checkRateLimit, getClientIp } from '@/lib/auth/rate-limit';
 import { getSessionFromRequest, requireApiPermission } from '@/lib/auth/session';
 import { recordAuditEvent } from '@/lib/audit';
-import { resolveEffectiveScheduleForDate, getActiveBookingPolicy } from '@/lib/booking/inventory';
-import {
-  BookingError,
-  createReservationAtomically,
-} from '@/lib/booking/service';
 import { getCafeSettings } from '@/lib/repositories/content';
-import { listReservationsForUser } from '@/lib/repositories/reservations';
+import {
+  createReservationRecord,
+  listReservationsForUser,
+} from '@/lib/repositories/reservations';
 import { validateReservationInput } from '@/lib/validation';
 import {
   buildWhatsAppUrl,
@@ -31,14 +23,13 @@ export async function GET(req: NextRequest) {
   const auth = requireApiPermission(req, 'reservation:read_own');
   if (!auth.ok) return auth.response;
 
-  const page = Math.max(1, Math.min(100000, Math.floor(Number(req.nextUrl.searchParams.get('page'))) || 1));
-  const items = listReservationsForUser(auth.session.user.id, page);
-  return NextResponse.json({ items: items.slice(0, 25), page, hasMore: items.length > 25 });
+  const items = listReservationsForUser(auth.session.user.id);
+  return NextResponse.json({ items });
 }
 
 /**
- * POST /api/reservations handles both online bookings and explicit WhatsApp requests.
- * Resolves identity, permitted channel, duration, instant eligibility, and idempotency on the server.
+ * POST /api/reservations is open to both guests and signed-in customers.
+ * Attaches user_id strictly from the trusted server session (never from request body).
  */
 export async function POST(req: NextRequest) {
   const guardError = guardMutationRequest(req);
@@ -52,7 +43,7 @@ export async function POST(req: NextRequest) {
   });
   if (!rl.allowed) {
     return NextResponse.json(
-      { error: 'Too many requests submitted recently. Please wait a few minutes or call the cafe.' },
+      { error: 'Too many requests submitted recently. Please call the cafe or wait a few minutes.' },
       { status: 429, headers: { 'Retry-After': String(rl.retryAfterSeconds) } },
     );
   }
@@ -62,19 +53,14 @@ export async function POST(req: NextRequest) {
   const body = bodyResult.data;
 
   const kind = body.kind === 'celebration' ? 'celebration' : 'reservation';
-  const requestedChannel = body.sourceChannel === 'whatsapp' ? 'whatsapp' : 'online';
   const session = getSessionFromRequest(req);
-
-  const policy = getActiveBookingPolicy();
-  const dateStr = typeof body.date === 'string' ? body.date : '';
-  const schedule = dateStr ? resolveEffectiveScheduleForDate(dateStr) : undefined;
+  const settings = getCafeSettings();
 
   const validation = validateReservationInput(
     {
       name: typeof body.name === 'string' ? body.name : '',
       phoneDigits: typeof body.phoneDigits === 'string' ? body.phoneDigits : '',
-      email: typeof body.email === 'string' ? body.email : undefined,
-      date: dateStr,
+      date: typeof body.date === 'string' ? body.date : '',
       time: typeof body.time === 'string' ? body.time : '',
       guests:
         typeof body.guests === 'number' || typeof body.guests === 'string'
@@ -86,11 +72,9 @@ export async function POST(req: NextRequest) {
     },
     new Date(),
     {
-      opens: schedule?.opensLocal,
-      lastArrival: schedule?.lastArrivalLocal,
-      intervalMinutes: policy.slotIntervalMin,
-      minNoticeMinutes: policy.minNoticeMin,
-      maxGuests: 100,
+      opens: settings.hoursOpens,
+      lastArrival: settings.lastArrival,
+      intervalMinutes: settings.intervalMinutes,
     },
   );
 
@@ -106,141 +90,77 @@ export async function POST(req: NextRequest) {
       ? body.arrangements.trim().slice(0, 200)
       : null;
 
-  const headerKey = req.headers.get('idempotency-key')?.trim();
-  const bodyKey = typeof body.idempotencyKey === 'string' ? body.idempotencyKey.trim() : '';
-  const idemKey = (headerKey || bodyKey).slice(0, 120) || null;
-  // A new receipt cookie and a mobile network change must not change retry identity.
-  // The browser supplies a random UUID. Store only its digest for anonymous retries.
-  if (!session && idemKey && !/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(idemKey)) {
-    return NextResponse.json({ error: 'A random UUID is required for guest retries.' }, { status: 400 });
-  }
-  const idemScope = session ? `user:${session.user.id}` : 'anonymous';
+  const saved = createReservationRecord({
+    userId: session?.user.id ?? null,
+    kind,
+    name: validation.data.name,
+    phoneE164: validation.data.phoneE164,
+    reservationDate: validation.data.date,
+    arrivalTime: validation.data.time,
+    arrivalTimeLabel: validation.data.timeLabel,
+    guests: validation.data.guests,
+    occasion: validation.data.occasion,
+    seating: validation.data.seating,
+    arrangements: kind === 'celebration' ? arrangements : null,
+    notes: validation.data.notes,
+  });
 
-  try {
-    const result = createReservationAtomically({
-      userId: session?.user.id ?? null,
-      actorRole: session ? session.user.role : 'guest',
-      kind,
-      sourceChannel: requestedChannel,
-      name: validation.data.name,
-      phoneE164: validation.data.phoneE164,
-      email: validation.data.email,
-      date: validation.data.date,
-      time: validation.data.time,
-      guests: validation.data.guests,
-      occasion: validation.data.occasion,
-      seating: validation.data.seating,
-      arrangements,
-      notes: validation.data.notes || null,
-      idempotencyScope: idemKey ? idemScope : null,
-      idempotencyKey: !session && idemKey ? crypto.createHash('sha256').update(idemKey).digest('hex') : idemKey,
-    });
-
-    const settings = getCafeSettings();
-    const saved = result.reservation;
-
-    if (!session && result.replayed && !canReissueGuestAccess(saved.id)) {
-      return NextResponse.json({ error: 'Receipt access was revoked. Please call the café.' }, { status: 403 });
-    }
-    const message =
-      kind === 'celebration'
-        ? formatCelebrationMessage({
-            name: saved.name,
-            phoneE164: saved.phoneE164,
-            occasion: saved.occasion,
-            date: saved.reservationDate,
-            timeLabel: saved.arrivalTimeLabel,
-            guests: saved.guests,
-            arrangements: saved.arrangements ?? undefined,
-            referenceCode: saved.referenceCode,
-          })
-        : formatReservationMessage({
-            name: saved.name,
-            phoneE164: saved.phoneE164,
-            date: saved.reservationDate,
-            timeLabel: saved.arrivalTimeLabel,
-            guests: saved.guests,
-            occasion: saved.occasion,
-            seating: saved.seating,
-            referenceCode: saved.referenceCode,
-          });
-
-    const whatsappUrl = buildWhatsAppUrl(message, {
-      whatsappNumber: settings.whatsappNumber,
-      whatsappConfirmed: settings.whatsappConfirmed,
-    });
-
-    if (!result.replayed) {
-      recordAuditEvent({
-        actorUserId: session?.user.id ?? null,
-        actorEmail: session ? session.user.email : 'guest',
-        action: kind === 'celebration' ? 'celebration.created' : 'reservation.created',
-        entityType: 'reservation',
-        entityId: saved.id,
-        summary: `Saved ${saved.referenceCode} via ${requestedChannel} (${saved.status}, ${saved.guests} guests)`,
-      });
-    }
-
-    const statusHeadline =
-      saved.status === 'confirmed'
-        ? 'Table confirmed'
-        : saved.status !== 'pending' ? 'Booking ' + saved.status
-        : requestedChannel === 'whatsapp' && whatsappUrl
-          ? 'Request saved. Open WhatsApp to send your message.'
-          : 'Request received. The café will confirm availability.';
-
-    const response = NextResponse.json(
-      {
-        reservation: {
-          id: saved.id,
-          referenceCode: saved.referenceCode,
-          kind: saved.kind,
-          sourceChannel: saved.sourceChannel,
-          status: saved.status,
-          statusHeadline,
-          reservationDate: saved.reservationDate,
-          arrivalTime: saved.arrivalTime,
-          arrivalTimeLabel: saved.arrivalTimeLabel,
+  const message =
+    kind === 'celebration'
+      ? formatCelebrationMessage({
+          name: saved.name,
+          phoneE164: saved.phoneE164,
+          occasion: saved.occasion,
+          date: saved.reservationDate,
+          timeLabel: saved.arrivalTimeLabel,
+          guests: saved.guests,
+          arrangements: saved.arrangements ?? undefined,
+          notes: saved.notes ?? undefined,
+        })
+      : formatReservationMessage({
+          name: saved.name,
+          phoneE164: saved.phoneE164,
+          date: saved.reservationDate,
+          timeLabel: saved.arrivalTimeLabel,
           guests: saved.guests,
           occasion: saved.occasion,
           seating: saved.seating,
-          arrangements: saved.arrangements,
-          version: saved.version,
-          linkedToAccount: saved.userId !== null,
-          canCancel: saved.canCancel,
-          canReschedule: saved.canReschedule,
-        },
-        replayed: result.replayed,
-        instantConfirmed: result.instantConfirmed,
-        whatsappConfigured: whatsappUrl !== null,
-        whatsappUrl,
-        message,
-        receiptPath: '/reservations/receipt',
-      },
-      { status: result.replayed ? 200 : 201 },
-    );
+          notes: saved.notes ?? undefined,
+          referenceCode: saved.referenceCode,
+        });
 
-    if (!session) {
-      const cap = issueGuestAccessToken(saved.id, 'manage');
-      setGuestReceiptCookie(response, cap.token, cap.expiresAt);
-    }
+  const whatsappUrl = buildWhatsAppUrl(message, {
+    whatsappNumber: settings.whatsappNumber,
+    demoMode: settings.demoMode,
+    whatsappConfirmed: settings.whatsappConfirmed,
+    allowDemoPreview: settings.allowDemoWhatsappPreview,
+  });
 
-    return response;
-  } catch (err) {
-    if (err instanceof BookingError) {
-      return NextResponse.json(
-        { error: err.message, code: err.code },
-        { status: err.statusCode },
-      );
-    }
-    const correlationId = crypto.randomUUID().slice(0, 8);
-    console.error(`[booking-create:${correlationId}]`, 'Booking write failed');
-    return NextResponse.json(
-      {
-        error: 'We could not save your booking right now. Please try again or call the cafe.',
-        correlationId,
+  recordAuditEvent({
+    actorUserId: session?.user.id ?? null,
+    actorEmail: session?.user.email ?? 'guest',
+    action: kind === 'celebration' ? 'celebration.created' : 'reservation.created',
+    entityType: 'reservation',
+    entityId: saved.id,
+    summary: `Created ${kind} ${saved.referenceCode} for ${saved.guests} guest(s) on ${saved.reservationDate}`,
+  });
+
+  return NextResponse.json(
+    {
+      reservation: {
+        id: saved.id,
+        referenceCode: saved.referenceCode,
+        kind: saved.kind,
+        status: saved.status,
+        reservationDate: saved.reservationDate,
+        arrivalTimeLabel: saved.arrivalTimeLabel,
+        guests: saved.guests,
+        occasion: saved.occasion,
+        linkedToAccount: saved.userId !== null,
       },
-      { status: 500 },
-    );
-  }
+      message,
+      whatsappUrl,
+    },
+    { status: 201 },
+  );
 }

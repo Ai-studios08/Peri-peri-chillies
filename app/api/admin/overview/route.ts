@@ -1,5 +1,4 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { hasPermission } from '@/lib/auth/permissions';
 import { requireApiPermission } from '@/lib/auth/session';
 import { listAuditLogs } from '@/lib/audit';
 import { getTodayKolkataDateString } from '@/lib/date-time';
@@ -13,15 +12,10 @@ export async function GET(req: NextRequest) {
   if (!auth.ok) return auth.response;
 
   const todayIST = getTodayKolkataDateString();
-  const canReadAudit = hasPermission(auth.session.user.role, 'audit:read');
-  const stats = getAdminOverviewStats(todayIST);
   return NextResponse.json({
     todayIST,
-    stats: canReadAudit ? stats : {
-      activeTables: stats.activeTables, pendingReservations: stats.pendingReservations,
-      todayReservations: stats.todayReservations, upcomingGuests: stats.upcomingGuests,
-    },
-    recentReservations: listAllReservations({ status: 'pending', pageSize: 6 }),
-    recentLogs: canReadAudit ? listAuditLogs(8) : [],
+    stats: getAdminOverviewStats(todayIST),
+    recentReservations: listAllReservations({ status: 'pending' }).slice(0, 6),
+    recentLogs: listAuditLogs(8),
   });
 }

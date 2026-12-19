@@ -4,13 +4,12 @@ import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { ShieldAlert } from 'lucide-react';
 import { AdminShell } from '@/components/admin/AdminShell';
-import { hasPermission } from '@/lib/auth/permissions';
 import { getCurrentSession } from '@/lib/auth/session';
 
 export const dynamic = 'force-dynamic';
 
 export const metadata: Metadata = {
-  title: 'Operations Console',
+  title: 'Admin Console',
   robots: { index: false, follow: false },
 };
 
@@ -24,7 +23,7 @@ export default async function AdminLayout({
     redirect('/login?next=/admin');
   }
 
-  if (!hasPermission(session.user.role, 'admin:access')) {
+  if (session.user.role !== 'admin') {
     return (
       <section className="mx-auto flex min-h-[65dvh] max-w-[540px] flex-col items-center justify-center px-4 py-16 text-center">
         <span className="inline-flex h-14 w-14 items-center justify-center rounded-2xl bg-chilli/10 text-chilli">
@@ -58,7 +57,6 @@ export default async function AdminLayout({
     <AdminShell
       adminName={session.user.name}
       adminEmail={session.user.email}
-      role={session.user.role}
     >
       {children}
     </AdminShell>

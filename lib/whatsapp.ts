@@ -1,3 +1,4 @@
+import { businessConfig } from '@/config/business';
 import { formatDateForDisplay } from '@/lib/date-time';
 
 export interface BookingPayload {
@@ -8,12 +9,13 @@ export interface BookingPayload {
   guests: number;
   occasion?: string;
   seating?: string;
+  notes?: string;
   referenceCode?: string;
 }
 
 /**
- * Formats a minimal WhatsApp reservation message including the saved reference code.
- * Intentionally excludes private/internal notes, capability links, and credentials.
+ * Formats the exact WhatsApp reservation request message specified for Perii Chillies.
+ * Never logs PII or transmits data automatically.
  */
 export function formatReservationMessage(booking: BookingPayload): string {
   const cleanName = booking.name.trim();
@@ -31,20 +33,21 @@ export function formatReservationMessage(booking: BookingPayload): string {
   const formattedDate = formatDateForDisplay(booking.date);
 
   return [
-    'Hello Perii Chillies!',
+    'Hello Perii Chillies! 🌶️',
     '',
-    'I would like to follow up on a table booking.',
+    'I would like to request a table reservation.',
     ...(booking.referenceCode ? ['', `Reference: ${booking.referenceCode}`] : []),
     '',
     `Name: ${cleanName}`,
     `Contact Number: ${booking.phoneE164}`,
     `Date: ${formattedDate}`,
-    `Arrival Time: ${booking.timeLabel} IST`,
+    `Arrival Time: ${booking.timeLabel}`,
     `Number of Guests: ${booking.guests}`,
     `Occasion: ${booking.occasion?.trim() || 'Casual Visit'}`,
     `Seating Preference: ${booking.seating?.trim() || 'No Preference'}`,
+    `Special Requests: ${booking.notes?.trim() || 'None'}`,
     '',
-    'Please confirm availability.',
+    'Please confirm table availability.',
     '',
     'Thank you!',
   ].join('\n');
@@ -58,13 +61,9 @@ export interface CelebrationPayload {
   timeLabel: string;
   guests: number;
   arrangements?: string;
-  referenceCode?: string;
+  notes?: string;
 }
 
-/**
- * Formats a minimal WhatsApp celebration enquiry message with the saved PCC reference code.
- * Excludes private/internal notes, access tokens, and credentials.
- */
 export function formatCelebrationMessage(enquiry: CelebrationPayload): string {
   const cleanName = enquiry.name.trim();
   if (
@@ -81,50 +80,59 @@ export function formatCelebrationMessage(enquiry: CelebrationPayload): string {
   const formattedDate = formatDateForDisplay(enquiry.date);
 
   return [
-    'Hello Perii Chillies!',
+    'Hello Perii Chillies! 🌶️',
     '',
     'I would like to enquire about a group celebration.',
-    ...(enquiry.referenceCode ? ['', `Reference: ${enquiry.referenceCode}`] : []),
     '',
     `Name: ${cleanName}`,
     `Contact Number: ${enquiry.phoneE164}`,
     `Occasion: ${enquiry.occasion.trim() || 'Celebration'}`,
     `Preferred Date: ${formattedDate}`,
-    `Preferred Arrival Time: ${enquiry.timeLabel} IST`,
+    `Preferred Arrival Time: ${enquiry.timeLabel}`,
     `Number of Guests: ${enquiry.guests}`,
-    `Arrangements Requested: ${enquiry.arrangements?.trim() || 'To be discussed'}`,
+    `Special Arrangements Requested: ${enquiry.arrangements?.trim() || 'To be discussed'}`,
+    `Additional Notes: ${enquiry.notes?.trim() || 'None'}`,
     '',
-    'Please confirm what can be arranged and availability.',
+    'Please let us know what can be arranged and confirm availability.',
     '',
     'Thank you!',
   ].join('\n');
 }
 
-export interface WhatsAppConfigInput {
-  whatsappNumber?: string | null;
-  whatsappConfirmed?: boolean;
-}
-
 /**
- * Builds an encoded https://wa.me/<number>?text=... URL strictly from a
- * validated, owner-confirmed destination number. Returns null when unconfigured.
+ * Builds the encoded https://wa.me/<number>?text=... URL.
+ * Respects businessConfig approval flags unless explicit demo preview mode is enabled.
  */
 export function buildWhatsAppUrl(
   message: string,
-  options: WhatsAppConfigInput,
+  options: {
+    whatsappNumber?: string;
+    demoMode?: boolean;
+    whatsappConfirmed?: boolean;
+    allowDemoPreview?: boolean;
+  } = {},
 ): string | null {
-  const clean = (options.whatsappNumber ?? '').replace(/\D/g, '');
-  if (!options.whatsappConfirmed || !/^91[6-9]\d{9}$/.test(clean)) {
+  const {
+    whatsappNumber = businessConfig.whatsappNumber,
+    demoMode = businessConfig.demoMode,
+    whatsappConfirmed = businessConfig.whatsappConfirmed,
+    allowDemoPreview = businessConfig.allowDemoWhatsappPreview,
+  } = options;
+
+  if (!/^91[6-9]\d{9}$/.test(whatsappNumber)) {
     return null;
   }
-  return `https://wa.me/${clean}?text=${encodeURIComponent(message)}`;
+
+  const canBuild = (!demoMode && whatsappConfirmed) || allowDemoPreview;
+  if (!canBuild) {
+    return null;
+  }
+
+  return `https://wa.me/${whatsappNumber}?text=${encodeURIComponent(message)}`;
 }
 
-export function buildGeneralWhatsAppEnquiryUrl(
-  options: WhatsAppConfigInput,
-): string | null {
+export function buildGeneralWhatsAppEnquiryUrl(): string | null {
   return buildWhatsAppUrl(
-    'Hello Perii Chillies! I had a quick question about visiting or booking a table at Ashiyana.',
-    options,
+    'Hello Perii Chillies! 🌶️ I found your website and had a quick question about visiting Ashiyana.',
   );
 }

@@ -1,88 +1,81 @@
-# Perii Chillies – Ashiyana (Live Reservation Service & Web App)
+# Perii Chillies – Ashiyana (Full-Stack Website & Admin Console)
 
-Multi-page Next.js 15 (App Router, TypeScript, Tailwind CSS) web application for **Perii Chillies – Ashiyana**, Lucknow, featuring a public café site, a dual-channel **Book online** + **Book via WhatsApp** table and celebration reservation engine backed by SQLite, durable guest receipts, customer accounts, least-privilege `staff` booking diary, and a full `admin` console.
+Multi-page Next.js 15 (App Router, TypeScript, Tailwind CSS) web app for **Perii Chillies – Ashiyana**, Lucknow, featuring a public marketing & menu site, IST-aware WhatsApp reservation requests backed by SQLite, customer authentication & booking tracking, and a role-protected Admin Console (`demoMode: true`, `noindex` until owner launch approval).
 
-> **Publication state:** Private pre-launch checkout (`publicLaunchApproved: false`, `noindex` until owner sign-off and validated `NEXT_PUBLIC_SITE_URL`). Demo mode flags and sample startup content have been completely removed.
-
-## Routes
+## Routes Included
 
 ### Public & Discovery
-- `/` — Homepage (editorial hero, highlights, published menu preview, vibe, occasions, published gallery preview, conversion CTAs, JSON-LD when launch-approved)
+- `/` — Homepage (editorial split hero, highlights, live DB menu preview, vibe preview, occasions, review themes, gallery preview, final conversion CTA, `CafeOrCoffeeShop` JSON-LD)
 - `/about` — About & Our Vibe
-- `/menu` — Searchable & filterable dine-in digital menu (published-only SQLite rows; clear empty-state fallback with booking/call links until menu items are published)
-- `/gallery` — Published gallery with native `<dialog>` lightbox & Instagram link
-- `/celebrations` — Group celebration occasions, **Enquire online** / **Enquire via WhatsApp** choice & deep links into `/reservation?occasion=...`
-- `/reservation` — IST-aware **Book online** (instant atomic confirmation when inventory is active, otherwise pending request) & **Book via WhatsApp** (chat-only or saved pending `PCT` request)
-- `/contact` — Live IST `Open Now / Closed` status, lazy-loaded Google Maps embed, directions, weekly hours & FAQs
-- `/privacy`, `/reservation-terms`, `404` (`app/not-found.tsx`)
+- `/menu` — Searchable & filterable dine-in digital menu (live SQLite data)
+- `/gallery` — Categorized photo gallery with native `<dialog>` lightbox & Instagram feature
+- `/celebrations` — Group celebration occasions, enquiry steps, DB-persisted WhatsApp celebration form & deep links into `/reservation?occasion=...`
+- `/reservation` — IST-aware DB-persisted WhatsApp table reservation request system with `+91` validation, reference codes, copy fallback & call fallback
+- `/contact` — Live IST `Open Now / Closed` badge, lazy-loaded Google Maps embed, directions, hours table & DB-managed FAQs
+- `/privacy` — Draft privacy notice
+- `/reservation-terms` — Draft reservation terms
+- `404` (`app/not-found.tsx`) — Branded error page
 
-### Guest Receipt, Auth & Customer Portal (`noindex, nofollow`, `no-store`)
-- `/reservations/receipt` — Durable guest receipt backed by a revocable, expiring SHA-256 `HttpOnly` capability cookie (`pc_guest_receipt`; reference + phone alone never grants access)
-- `/login`, `/register`, `/forgot-password`, `/reset-password`
-- `/account` — Profile edit, password change, own booking history, reschedule & cancellation
+### Authentication & Customer Portal (`noindex, nofollow`, `no-store`)
+- `/login` — Sign in with safe `next` redirect validation
+- `/register` — Self-service customer registration (always assigns `customer` role)
+- `/forgot-password` — Enumeration-safe password reset request (local mailbox capture in dev; zero token leaks in HTTP responses)
+- `/reset-password` — Single-use 30-minute reset flow (revokes prior sessions)
+- `/account` — Profile editing, password change (revokes other active sessions), own booking history & cancellation confirmation dialog
 
-### Staff & Admin Console (strict server-side RBAC in layouts, pages, and APIs)
-- `/admin` — Overview & operational setup reminders (audit log & failed email metrics restricted to `admin`)
-- `/admin/reservations` — IST service-day diary, pagination, filters, reference lookup, manual phone/WhatsApp/walk-in entry, table assignment, atomic reschedule, status transitions, separate customer-visible vs internal notes, and event history (`staff`, `admin`)
-- `/admin/tables` — Physical tables, permitted combinations, date closures & time blocks with affected-guest warning (`staff`, `admin`)
-- `/admin/notifications` — Durable email outbox status, failures & safe retry (`admin`)
-- `/admin/menu` — Menu CRUD, RFC-4180 CSV preview/import (`docs/menu-template.csv`), media picker & explicit publish (`admin`)
-- `/admin/gallery` — Controlled media upload (`sharp` EXIF stripping, private originals outside `public/`), approval & ref-count deletion protection (`admin`)
-- `/admin/faqs`, `/admin/settings` (weekly hours, booking policy versions, contact flags, `site_content`), `/admin/users` (`customer | staff | admin`, last-admin guard, immediate session revocation), `/admin/audit-logs` (`admin`)
+### Admin Console (`role === 'admin'`, enforced in `layout.tsx`, every `page.tsx`, and every `/api/admin/**` route)
+- `/admin` — Live SQLite KPI overview, pending requests & recent audit activity
+- `/admin/reservations` — Search/filter reservations & update statuses/customer-visible notes
+- `/admin/menu` — Full CRUD for menu items, ₹ pricing, owner-approval flags & homepage featuring
+- `/admin/gallery` — Full CRUD for gallery items, captions, approval badges & homepage featuring
+- `/admin/faqs` — Full CRUD & publish toggles for `/contact` FAQs
+- `/admin/settings` — Opening hours, slot rules, phone/WhatsApp flags, taglines & demo mode controls
+- `/admin/users` — Role & active/disabled management with immediate session revocation and self-lockout / last-admin protection
+- `/admin/audit-logs` — Read-only chronological security & administrative audit log
 
-## Local Setup, Backup & Daily Operations
+## Local Setup & Commands
 
-Requires **Node.js 22+** (tested on `v22.15.1` with built-in `node:sqlite`).
+Requires **Node.js 22+** (tested on Node `v22.15.1` with built-in `node:sqlite`).
 
-1. **Install dependencies:** `npm ci`
-2. **Environment:** Copy `.env.example` to `.env.local` (gitignored). Both Next.js and CLI scripts load `.env.local` and resolve `DATABASE_PATH`. Variable names:
-   - `DATABASE_PATH`, `SESSION_TTL_HOURS`, `COOKIE_SECURE`, `ALLOWED_ORIGINS`, `NEXT_PUBLIC_SITE_URL`, `MEDIA_ORIGINALS_DIR`
-   - `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_SECURE`, `SMTP_STARTTLS`, `EMAIL_FROM`
-   - `LOCAL_MAILBOX_ENABLED`, `LOCAL_MAILBOX_PATH`, `LOCAL_MAILBOX_ALLOW_LOCAL_BUILD` (local QA only)
-   - `OUTBOX_WORKER_URL`, `OUTBOX_WORKER_SECRET`
-   - `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `ADMIN_NAME`, `ADMIN_ROLE` (`admin` or `staff`, CLI-only)
-3. **Migrate & bootstrap database:**
+1. **Install dependencies**
+   ```bash
+   npm install
+   ```
+2. **Configure environment variables**
+   Copy `.env.example` to `.env.local` (gitignored) and adjust values as needed. Variable names used:
+   - `DATABASE_PATH` (default `.data/perii-chillies.sqlite`)
+   - `SESSION_TTL_HOURS` (default `24`)
+   - `COOKIE_SECURE` (`false` only for plain `http://localhost`; keep `true`/unset on HTTPS)
+   - `ALLOWED_ORIGINS` (comma-separated allowed mutation origins for CSRF Origin guard)
+   - `LOCAL_MAILBOX_ENABLED` (`true` for local password-reset capture; `false`/unset otherwise)
+   - `LOCAL_MAILBOX_PATH` (default `.data/dev-mailbox.jsonl`)
+   - `NEXT_PUBLIC_SITE_URL` (leave unset in private demo mode)
+3. **Run migrations and idempotent baseline seed**
    ```bash
    npm run db:migrate
-   npm run db:bootstrap
-   npm run media:prepare
+   npm run db:seed
    ```
-   (`db:bootstrap` creates default hours, policy v1, settings, and `site_content` defaults only — zero sample menu items, gallery photos, FAQs, or tables.)
-4. **Provision local `admin` or `staff` account:**
+4. **Provision a local admin account** (credentials via shell env only; never commit)
    ```powershell
+   # PowerShell
    $env:ADMIN_EMAIL = 'admin@example.local'
    $env:ADMIN_PASSWORD = '<strong-10+-char-password>'
-   $env:ADMIN_NAME = 'Cafe Owner'
-   $env:ADMIN_ROLE = 'admin'   # or 'staff'
+   $env:ADMIN_NAME = 'Cafe Admin'
    npm run admin:provision
    ```
-5. **Backup & restore verification:**
+5. **Run verification checks & server**
    ```bash
-   npm run db:backup   # writes timestamped snapshot under .data/backups/ via VACUUM INTO
-   npm run db:restore  # verifies integrity_check & foreign_key_check into a target path
-   ```
-6. **Notification outbox worker:**
-   ```bash
-   npm run outbox:process
-   ```
-7. **Verify & run:**
-   ```bash
-   npm run typecheck
-   npm run lint
-   npm test
-   npm run build
-   npm run start
+   npm run typecheck   # tsc --noEmit
+   npm run lint        # ESLint
+   npm test            # Vitest unit & integration tests (3 suites, 23 tests)
+   npm run build       # Production build
+   npm run start       # Serve production build (or npx next start -p 3134)
+   npm run dev         # Development server (http://localhost:3000)
    ```
 
-## Daily Staff Procedure
-1. Open `/admin/reservations` and review **Today (IST)** plus **Pending Requests**.
-2. Before creating a phone or walk-in entry, search by reference (`PCT-...` / `PCC-...`), name, or phone so existing WhatsApp/online enquiries are never duplicated.
-3. Confirm or decline pending requests (`pending` enquiries hold no table inventory by default). When confirming with inventory enabled, the engine verifies physical table availability inside the same transaction.
-4. Keep operator-only notes in **Internal note**; only **Customer-visible note** appears in `/account`, `/reservations/receipt`, and guest emails.
-5. Check `/admin/tables` before closing a date or disabling a table so affected confirmed guests are contacted and resolved explicitly.
+## Launch Prerequisites
 
-## Release Prerequisites
-- Confirm hosting architecture: single Node host with persistent local disk keeps SQLite + off-host backups; serverless/multi-instance hosting requires migrating to managed PostgreSQL.
-- Complete every item in `docs/OWNER-CHECKLIST.md` before enabling `inventoryEnabled`, `whatsappConfirmed`, or `publicLaunchApproved`.
-- Configure live SMTP credentials (`LOCAL_MAILBOX_ENABLED=false`) and schedule `npm run outbox:process`.
-- Run both npm audits. Read [shift procedures and rollout](docs/RECOVERY-CHECKPOINT.md), the [owner checklist](docs/OWNER-CHECKLIST.md) and the [shot list](docs/photography.json). Back up private media separately from SQLite. Ship the non-public legacy inputs with the preparation job.
+- Keep `demoMode: true`, `menuApproved: false`, `venuePhotosApproved: false`, and `whatsappConfirmed: false` until the owner completes `docs/OWNER-CHECKLIST.md`.
+- Connect a live transactional email provider before turning off `LOCAL_MAILBOX_ENABLED` in production.
+- Schedule the breaking major upgrades reported by `npm audit --omit=dev` (`next` / nested `postcss`, and `sharp`) before public deployment.
+- Note that `node:sqlite` emits an `ExperimentalWarning` on Node 22.x.

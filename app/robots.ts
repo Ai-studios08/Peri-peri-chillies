@@ -1,17 +1,9 @@
 import type { MetadataRoute } from 'next';
-import { getCafeSettings } from '@/lib/repositories/content';
-import {
-  PRIVATE_DISALLOW_PATHS,
-  getValidatedSiteOrigin,
-  isIndexableSite,
-} from '@/lib/seo';
-
-export const dynamic = 'force-dynamic';
+import { getValidatedSiteOrigin, isIndexableSite } from '@/lib/seo';
 
 export default function robots(): MetadataRoute.Robots {
   const origin = getValidatedSiteOrigin();
-  const settings = getCafeSettings();
-  if (!isIndexableSite({ publicLaunchApproved: settings.publicLaunchApproved }) || !origin) {
+  if (!isIndexableSite() || !origin) {
     return {
       rules: {
         userAgent: '*',
@@ -24,7 +16,6 @@ export default function robots(): MetadataRoute.Robots {
     rules: {
       userAgent: '*',
       allow: '/',
-      disallow: [...PRIVATE_DISALLOW_PATHS],
     },
     sitemap: `${origin}/sitemap.xml`,
   };

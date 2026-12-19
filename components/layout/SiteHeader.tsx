@@ -19,18 +19,14 @@ import { businessConfig, navigationLinks } from '@/config/business';
 export interface HeaderUserSummary {
   name: string;
   email: string;
-  role: 'customer' | 'staff' | 'admin';
+  role: 'customer' | 'admin';
 }
 
 interface SiteHeaderProps {
   initialUser?: HeaderUserSummary | null;
-  whatsappUrl?: string | null;
 }
 
-export function SiteHeader({
-  initialUser = null,
-  whatsappUrl = null,
-}: SiteHeaderProps) {
+export function SiteHeader({ initialUser = null }: SiteHeaderProps) {
   const pathname = usePathname();
   const router = useRouter();
   const drawerRef = useRef<HTMLDialogElement>(null);
@@ -136,15 +132,15 @@ export function SiteHeader({
         <div className="flex shrink-0 items-center gap-1.5 xl:gap-2">
           {user ? (
             <div className="hidden items-center gap-1.5 sm:flex">
-              {user.role === 'admin' || user.role === 'staff' ? (
+              {user.role === 'admin' && (
                 <Link
                   href="/admin"
                   className="inline-flex min-h-[44px] shrink-0 whitespace-nowrap items-center gap-1.5 rounded-lg border border-coffee/30 bg-charcoal px-2.5 py-2 text-xs font-semibold text-warm-white transition hover:bg-coffee xl:px-3"
                 >
                   <ShieldCheck className="h-4 w-4 text-paprika" aria-hidden="true" />
-                  <span>{user.role === 'staff' ? 'Diary' : 'Admin'}</span>
+                  <span>Admin</span>
                 </Link>
-              ) : null}
+              )}
               <Link
                 href="/account"
                 aria-current={pathname.startsWith('/account') ? 'page' : undefined}
@@ -259,14 +255,14 @@ export function SiteHeader({
                     <UserCircle2 className="h-4 w-4 text-chilli" aria-hidden="true" />
                     <span>My Account & Bookings</span>
                   </Link>
-                  {(user.role === 'admin' || user.role === 'staff') && (
+                  {user.role === 'admin' && (
                     <Link
                       href="/admin"
                       onClick={closeDrawer}
                       className="flex min-h-[44px] items-center gap-2.5 rounded-lg bg-charcoal px-4 py-2 text-sm font-semibold text-warm-white hover:bg-coffee"
                     >
                       <ShieldCheck className="h-4 w-4 text-paprika" aria-hidden="true" />
-                      <span>{user.role === 'staff' ? 'Booking Diary' : 'Admin Dashboard'}</span>
+                      <span>Admin Dashboard</span>
                     </Link>
                   )}
                   <button
@@ -309,17 +305,6 @@ export function SiteHeader({
               <CalendarCheck className="h-5 w-5" aria-hidden="true" />
               <span>Book a Table</span>
             </Link>
-            {whatsappUrl && (
-              <a
-                href={whatsappUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                onClick={closeDrawer}
-                className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg bg-whatsapp px-4 py-2 text-sm font-semibold text-warm-white hover:bg-whatsapp-dark"
-              >
-                <span>Chat on WhatsApp</span>
-              </a>
-            )}
             <a
               href={`tel:${businessConfig.phoneE164}`}
               className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg border border-border bg-warm-white px-4 py-2 text-sm font-semibold text-charcoal hover:bg-cream-deep"

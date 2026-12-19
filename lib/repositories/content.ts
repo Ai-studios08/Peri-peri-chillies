@@ -1,28 +1,23 @@
-import { recipe } from '@/lib/media/sizes.mjs';
 import crypto from 'node:crypto';
 import { getDb, runInTransaction } from '@/lib/db';
 import {
-  type DietType,
-  type MenuCategory,
+  DietType,
+  MenuCategory,
   MENU_CATEGORIES,
-  type MenuItem,
+  MenuItem,
 } from '@/data/menu';
-import type { GalleryCategory, GalleryPhoto } from '@/data/gallery';
-import type { FaqItem } from '@/data/faqs';
-import type { GallerySourceStatus } from '@/lib/constants';
-import { isValidTimeFormat } from '@/lib/date-time';
+import { GalleryCategory, GalleryPhoto } from '@/data/gallery';
+import { FaqItem } from '@/data/faqs';
+import { ALLOWED_LOCAL_IMAGES } from '@/lib/constants';
+
+export { ALLOWED_LOCAL_IMAGES };
 
 export interface AdminMenuItem extends MenuItem {
-  assetId: string | null;
-  allergenNotes: string | null;
-  isAvailable: boolean;
   sortOrder: number;
   updatedAt: string;
 }
 
-export interface AdminGalleryPhoto extends Omit<GalleryPhoto, 'sourceStatus'> {
-  assetId: string | null;
-  sourceStatus: GallerySourceStatus;
+export interface AdminGalleryPhoto extends GalleryPhoto {
   sortOrder: number;
   updatedAt: string;
 }
@@ -41,54 +36,21 @@ export interface CafeSettingsRecord {
   intervalMinutes: number;
   phoneDisplay: string;
   phoneE164: string;
-  whatsappNumber: string | null;
+  whatsappNumber: string;
   whatsappConfirmed: boolean;
+  allowDemoWhatsappPreview: boolean;
   tagline: string;
   secondaryTagline: string;
   menuApproved: boolean;
   venuePhotosApproved: boolean;
   officialLogoApproved: boolean;
-  publicLaunchApproved: boolean;
-  menuPdfUrl: string | null;
-  inventoryEnabled: boolean;
+  demoMode: boolean;
   updatedAt: string;
 }
 
-export interface SiteContentMap {
-  hero_eyebrow: string;
-  hero_headline: string;
-  hero_body: string;
-  vibe_heading: string;
-  vibe_body: string;
-  footer_note: string;
-}
-
-export function isSafeAssetPath(src: string): boolean {
-  if (/^\/images\/[a-z0-9][a-z0-9._-]*\.(webp|avif|png|jpg|jpeg)$/i.test(src)) {
-    return true;
-  }
-  return /^\/api\/media\/asset-[a-z0-9-]+$/i.test(src);
-}
-
-// Only select approved media into public views. Never forward a raw persisted URL.
-const publicMedia = `m.id AS media_id, m.width AS media_width, m.height AS media_height,
-  m.version AS media_version, m.sha256 AS media_hash, m.alt_text AS media_alt, m.source_kind AS media_kind`;
-
-function publicPhoto(row: Record<string, unknown>) {
-  const version = recipe + '-' + row.media_version + '-' + String(row.media_hash).slice(0, 12);
-  return {
-    src: '/api/media/' + row.media_id + '?v=' + version + '&max=' + row.media_width,
-    width: Number(row.media_width), height: Number(row.media_height),
-    alt: (row.media_kind === 'illustration' ? 'Illustration of ' : '') + String(row.media_alt),
-  };
-}
-
-export function getEditorialPhoto(surface: 'hero' | 'about' | 'celebrations' | 'auth') {
-  const row = getDb().prepare(`
-    SELECT ${publicMedia} FROM media_placements p JOIN media_assets m ON m.id=p.asset_id
-    WHERE p.surface=? AND m.approval_status='approved' ORDER BY p.sort_order, p.created_at DESC LIMIT 1
-  `).get(surface);
-  return row ? publicPhoto(row) : null;
+export function isValidLocalImagePath(src: string): boolean {
+  if (ALLOWED_LOCAL_IMAGES.includes(src)) return true;
+  return /^\/images\/[a-z0-9][a-z0-9._-]*\.(webp|avif|png|jpg|jpeg)$/i.test(src);
 }
 
 // -------- MENU ITEMS --------
@@ -102,13 +64,10 @@ function mapMenuRow(row: Record<string, unknown>): AdminMenuItem {
     priceINR: row.price_inr === null ? null : Number(row.price_inr),
     diet: row.diet as DietType,
     image: String(row.image),
-    assetId: row.asset_id ? String(row.asset_id) : null,
     alt: String(row.alt),
     featuredOnHome: Number(row.featured_on_home) === 1,
     approved: Number(row.approved) === 1,
-    isAvailable: Number(row.is_available) === 1,
     dietaryNote: row.dietary_note ? String(row.dietary_note) : undefined,
-    allergenNotes: row.allergen_notes ? String(row.allergen_notes) : null,
     sortOrder: Number(row.sort_order),
     updatedAt: String(row.updated_at),
   };
@@ -122,35 +81,16 @@ export function listAllMenuItems(): AdminMenuItem[] {
   return rows.map(mapMenuRow);
 }
 
-/**
- * Strict published-only query: filters approved=1, price_inr IS NOT NULL, and is_available=1
- * in SQL BEFORE sorting, counting, featuring, or limiting.
- */
-export function listPublicMenuItems(options?: {
-  offset?: number;
-  featuredOnly?: boolean;
-  limit?: number;
-}): AdminMenuItem[] {
-  const db = getDb();
-  const conditions = ['i.approved = 1', 'price_inr IS NOT NULL', 'is_available = 1'];
-  if (options?.featuredOnly) {
-    conditions.push('featured_on_home = 1');
+export function listPublicMenuItems(): MenuItem[] {
+  const settings = getCafeSettings();
+  const all = listAllMenuItems();
+  if (settings.menuApproved) {
+    return all.filter((item) => item.approved);
   }
-  const limitSql =
-    options?.limit && Number.isSafeInteger(options.limit) && options.limit > 0
-      ? `LIMIT ${Math.min(options.limit, 501)} OFFSET ${Number.isSafeInteger(options.offset) ? Math.max(0, options.offset ?? 0) : 0}`
-      : '';
-  const rows = db
-    .prepare(
-      `SELECT i.*, ${publicMedia} FROM menu_items i LEFT JOIN media_assets m
-       ON m.id=i.asset_id AND m.approval_status='approved'
-       WHERE ${conditions.join(' AND ')} ORDER BY i.sort_order, i.name ${limitSql}`,
-    )
-    .all() as Array<Record<string, unknown>>;
-  return rows.map(row => {
-    const photo = row.media_id ? publicPhoto(row) : null;
-    return mapMenuRow({ ...row, asset_id: row.media_id, image: photo?.src ?? '', alt: photo?.alt ?? '' });
-  });
+  if (settings.demoMode) {
+    return all;
+  }
+  return [];
 }
 
 export function getMenuItemById(id: string): AdminMenuItem | null {
@@ -162,100 +102,85 @@ export function getMenuItemById(id: string): AdminMenuItem | null {
 }
 
 export interface MenuItemInput {
-  id?: string;
   name: string;
   category: MenuCategory;
   description: string;
   priceINR: number | null;
   diet: DietType;
   image: string;
-  assetId?: string | null;
   alt: string;
   featuredOnHome: boolean;
   approved: boolean;
-  isAvailable: boolean;
-  dietaryNote?: string;
-  allergenNotes?: string | null;
-  sortOrder: number;
+  dietaryNote?: string | null;
+  sortOrder?: number;
 }
 
-export function validateMenuItemInput(
-  raw: unknown,
-): { ok: true; data: MenuItemInput } | { ok: false; error: string } {
+export function validateMenuItemInput(raw: unknown):
+  | { ok: true; data: MenuItemInput }
+  | { ok: false; error: string } {
   if (!raw || typeof raw !== 'object') {
     return { ok: false, error: 'Invalid menu item payload.' };
   }
   const obj = raw as Record<string, unknown>;
   const name = typeof obj.name === 'string' ? obj.name.trim() : '';
-  const category = typeof obj.category === 'string' ? obj.category : '';
   const description = typeof obj.description === 'string' ? obj.description.trim() : '';
+  const category = typeof obj.category === 'string' ? obj.category : '';
   const diet = typeof obj.diet === 'string' ? obj.diet : '';
   const image = typeof obj.image === 'string' ? obj.image.trim() : '';
-  const assetId =
-    typeof obj.assetId === 'string' && obj.assetId.trim() ? obj.assetId.trim() : null;
   const alt = typeof obj.alt === 'string' ? obj.alt.trim() : '';
   const dietaryNote =
-    typeof obj.dietaryNote === 'string' ? obj.dietaryNote.trim() : undefined;
-  const allergenNotes =
-    typeof obj.allergenNotes === 'string' && obj.allergenNotes.trim()
-      ? obj.allergenNotes.trim().slice(0, 200)
-      : null;
+    typeof obj.dietaryNote === 'string' ? obj.dietaryNote.trim().slice(0, 200) : null;
+
+  if (name.length < 2 || name.length > 80) {
+    return { ok: false, error: 'Dish name must be between 2 and 80 characters.' };
+  }
+  if (!MENU_CATEGORIES.includes(category as MenuCategory)) {
+    return { ok: false, error: 'Select a valid menu category.' };
+  }
+  if (description.length < 8 || description.length > 320) {
+    return { ok: false, error: 'Description must be between 8 and 320 characters.' };
+  }
+  if (diet !== 'veg' && diet !== 'non-veg' && diet !== 'unconfirmed') {
+    return { ok: false, error: 'Select a valid dietary label.' };
+  }
+  if (!isValidLocalImagePath(image)) {
+    return { ok: false, error: 'Choose an approved local image path under /images/.' };
+  }
+  if (alt.length < 5 || alt.length > 200) {
+    return { ok: false, error: 'Image alt text must be between 5 and 200 characters.' };
+  }
 
   let priceINR: number | null = null;
   if (obj.priceINR !== null && obj.priceINR !== undefined && obj.priceINR !== '') {
-    const parsedPrice = Number(obj.priceINR);
-    if (!Number.isSafeInteger(parsedPrice) || parsedPrice < 0 || parsedPrice > 100000) {
-      return { ok: false, error: 'Price must be a whole INR amount between 0 and 100000.' };
+    const num = Number(obj.priceINR);
+    if (!Number.isSafeInteger(num) || num < 0 || num > 100000) {
+      return { ok: false, error: 'Price must be a whole INR amount (0–100000) or blank.' };
     }
-    priceINR = parsedPrice;
+    priceINR = num;
   }
 
-  const sortOrder = Number(obj.sortOrder ?? 100);
-  if (!Number.isSafeInteger(sortOrder) || sortOrder < 0 || sortOrder > 9999) {
-    return { ok: false, error: 'Sort order must be between 0 and 9999.' };
-  }
-
-  if (name.length < 2 || name.length > 80) {
-    return { ok: false, error: 'Item name must be 2–80 characters.' };
-  }
-  if (!MENU_CATEGORIES.includes(category as MenuCategory)) {
-    return { ok: false, error: 'Choose a supported menu category.' };
-  }
-  if (description.length < 8 || description.length > 320) {
-    return { ok: false, error: 'Description must be 8–320 characters.' };
-  }
-  if (diet !== 'veg' && diet !== 'non-veg' && diet !== 'unconfirmed') {
-    return { ok: false, error: 'Invalid dietary label.' };
-  }
-  const media = assetId && getDb().prepare('SELECT derivative_path FROM media_assets WHERE id=?').get(assetId);
-  if ((image || assetId) && (!media || !isSafeAssetPath(image) || media.derivative_path !== image)) {
-    return { ok: false, error: 'Select a valid local or approved media library image.' };
-  }
-  if (image && (alt.length < 5 || alt.length > 200)) {
-    return { ok: false, error: 'Alt text must be 5–200 characters.' };
-  }
-  const approved = Boolean(obj.approved);
-  if (approved && priceINR === null) {
-    return { ok: false, error: 'Published menu items require a confirmed dine-in price.' };
+  let sortOrder = 100;
+  if (obj.sortOrder !== undefined && obj.sortOrder !== null && obj.sortOrder !== '') {
+    const parsed = Number(obj.sortOrder);
+    if (!Number.isSafeInteger(parsed) || parsed < 0 || parsed > 9999) {
+      return { ok: false, error: 'Sort order must be an integer between 0 and 9999.' };
+    }
+    sortOrder = parsed;
   }
 
   return {
     ok: true,
     data: {
-      id: typeof obj.id === 'string' && obj.id.trim() ? obj.id.trim() : undefined,
       name,
       category: category as MenuCategory,
       description,
       priceINR,
       diet,
       image,
-      assetId,
       alt,
       featuredOnHome: Boolean(obj.featuredOnHome),
-      approved,
-      isAvailable: obj.isAvailable !== false,
-      dietaryNote,
-      allergenNotes,
+      approved: Boolean(obj.approved),
+      dietaryNote: dietaryNote || null,
       sortOrder,
     },
   };
@@ -263,14 +188,13 @@ export function validateMenuItemInput(
 
 export function createMenuItem(input: MenuItemInput): AdminMenuItem {
   const db = getDb();
-  const id = input.id || `item-${crypto.randomUUID().slice(0, 8)}`;
+  const id = `menu-${crypto.randomUUID().slice(0, 8)}`;
   const now = new Date().toISOString();
   db.prepare(`
     INSERT INTO menu_items (
-      id, name, category, description, price_inr, diet, image, asset_id, alt,
-      featured_on_home, approved, is_available, dietary_note, allergen_notes,
-      sort_order, created_at, updated_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      id, name, category, description, price_inr, diet, image, alt,
+      featured_on_home, approved, dietary_note, sort_order, created_at, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `).run(
     id,
     input.name,
@@ -279,37 +203,27 @@ export function createMenuItem(input: MenuItemInput): AdminMenuItem {
     input.priceINR,
     input.diet,
     input.image,
-    input.assetId ?? null,
     input.alt,
     input.featuredOnHome ? 1 : 0,
     input.approved ? 1 : 0,
-    input.isAvailable ? 1 : 0,
     input.dietaryNote ?? null,
-    input.allergenNotes ?? null,
-    input.sortOrder,
+    input.sortOrder ?? 100,
     now,
     now,
   );
   return getMenuItemById(id)!;
 }
 
-export function upsertMenuItem(input: MenuItemInput & { id: string }): AdminMenuItem {
-  const existing = getMenuItemById(input.id);
-  if (existing) {
-    return updateMenuItem(input.id, input)!;
-  }
-  return createMenuItem(input);
-}
-
 export function updateMenuItem(id: string, input: MenuItemInput): AdminMenuItem | null {
   const db = getDb();
-  if (!getMenuItemById(id)) return null;
+  const existing = getMenuItemById(id);
+  if (!existing) return null;
   const now = new Date().toISOString();
   db.prepare(`
     UPDATE menu_items
     SET name = ?, category = ?, description = ?, price_inr = ?, diet = ?,
-        image = ?, asset_id = ?, alt = ?, featured_on_home = ?, approved = ?,
-        is_available = ?, dietary_note = ?, allergen_notes = ?, sort_order = ?, updated_at = ?
+        image = ?, alt = ?, featured_on_home = ?, approved = ?,
+        dietary_note = ?, sort_order = ?, updated_at = ?
     WHERE id = ?
   `).run(
     input.name,
@@ -318,14 +232,11 @@ export function updateMenuItem(id: string, input: MenuItemInput): AdminMenuItem 
     input.priceINR,
     input.diet,
     input.image,
-    input.assetId ?? null,
     input.alt,
     input.featuredOnHome ? 1 : 0,
     input.approved ? 1 : 0,
-    input.isAvailable ? 1 : 0,
     input.dietaryNote ?? null,
-    input.allergenNotes ?? null,
-    input.sortOrder,
+    input.sortOrder ?? existing.sortOrder,
     now,
     id,
   );
@@ -344,53 +255,25 @@ function mapGalleryRow(row: Record<string, unknown>): AdminGalleryPhoto {
   return {
     id: String(row.id),
     src: String(row.src),
-    assetId: row.asset_id ? String(row.asset_id) : null,
     alt: String(row.alt),
     caption: String(row.caption),
     category: row.category as Exclude<GalleryCategory, 'All'>,
     width: Number(row.width),
     height: Number(row.height),
     aspectClass: String(row.aspect_class),
-    sourceStatus:
-      String(row.source_status) === 'owner-approved' ? 'owner-approved' : 'draft',
+    sourceStatus: row.source_status as 'illustrative-demo' | 'owner-approved',
     featuredOnHome: Number(row.featured_on_home) === 1,
     sortOrder: Number(row.sort_order),
     updatedAt: String(row.updated_at),
   };
 }
 
-export function listAllGalleryPhotos(): AdminGalleryPhoto[] {
+export function listGalleryPhotos(): AdminGalleryPhoto[] {
   const db = getDb();
   const rows = db
-    .prepare('SELECT * FROM gallery_photos ORDER BY sort_order ASC, id ASC')
+    .prepare('SELECT * FROM gallery_photos ORDER BY sort_order ASC, caption ASC')
     .all() as Array<Record<string, unknown>>;
   return rows.map(mapGalleryRow);
-}
-
-/**
- * Strict published-only gallery query: filters owner-approved rows BEFORE sorting/limiting.
- */
-export function listPublicGalleryPhotos(options?: {
-  featuredOnly?: boolean;
-  limit?: number;
-}): AdminGalleryPhoto[] {
-  const db = getDb();
-  const conditions = ["source_status = 'owner-approved'"];
-  if (options?.featuredOnly) {
-    conditions.push('featured_on_home = 1');
-  }
-  const limitSql =
-    options?.limit && Number.isSafeInteger(options.limit) && options.limit > 0
-      ? `LIMIT ${options.limit}`
-      : '';
-  const rows = db
-    .prepare(
-      `SELECT g.*, ${publicMedia} FROM gallery_photos g JOIN media_assets m
-       ON m.id=g.asset_id AND m.approval_status='approved'
-       WHERE ${conditions.join(' AND ')} ORDER BY g.sort_order, g.id ${limitSql}`,
-    )
-    .all() as Array<Record<string, unknown>>;
-  return rows.map(row => mapGalleryRow({ ...row, ...publicPhoto(row) }));
 }
 
 export function getGalleryPhotoById(id: string): AdminGalleryPhoto | null {
@@ -403,75 +286,80 @@ export function getGalleryPhotoById(id: string): AdminGalleryPhoto | null {
 
 export interface GalleryPhotoInput {
   src: string;
-  assetId?: string | null;
   alt: string;
   caption: string;
   category: Exclude<GalleryCategory, 'All'>;
   width: number;
   height: number;
   aspectClass: string;
-  sourceStatus: GallerySourceStatus;
+  sourceStatus: 'illustrative-demo' | 'owner-approved';
   featuredOnHome: boolean;
-  sortOrder: number;
+  sortOrder?: number;
 }
 
-export function validateGalleryInput(
-  raw: unknown,
-): { ok: true; data: GalleryPhotoInput } | { ok: false; error: string } {
+const VALID_GALLERY_CATS: readonly Exclude<GalleryCategory, 'All'>[] = [
+  'Food',
+  'Coffee & Drinks',
+  'Social Moments',
+];
+
+export function validateGalleryInput(raw: unknown):
+  | { ok: true; data: GalleryPhotoInput }
+  | { ok: false; error: string } {
   if (!raw || typeof raw !== 'object') {
     return { ok: false, error: 'Invalid gallery payload.' };
   }
   const obj = raw as Record<string, unknown>;
   const src = typeof obj.src === 'string' ? obj.src.trim() : '';
-  const assetId =
-    typeof obj.assetId === 'string' && obj.assetId.trim() ? obj.assetId.trim() : null;
   const alt = typeof obj.alt === 'string' ? obj.alt.trim() : '';
   const caption = typeof obj.caption === 'string' ? obj.caption.trim() : '';
   const category = typeof obj.category === 'string' ? obj.category : '';
-  const sourceStatus = obj.sourceStatus === 'owner-approved' ? 'owner-approved' : 'draft';
-  const aspectClass =
-    obj.aspectClass === 'aspect-[16/10]' || obj.aspectClass === 'aspect-[3/2]'
-      ? obj.aspectClass
-      : 'aspect-[4/3]';
+  const sourceStatus =
+    obj.sourceStatus === 'owner-approved' ? 'owner-approved' : 'illustrative-demo';
   const width = Number(obj.width ?? 1200);
   const height = Number(obj.height ?? 900);
-  const sortOrder = Number(obj.sortOrder ?? 100);
+  const aspectClass =
+    obj.aspectClass === 'aspect-[16/10]' ||
+    obj.aspectClass === 'aspect-[3/2]' ||
+    obj.aspectClass === 'aspect-[4/3]'
+      ? obj.aspectClass
+      : 'aspect-[4/3]';
 
-  const media = assetId && getDb().prepare('SELECT * FROM media_assets WHERE id=?').get(assetId);
-  if (!media || media.derivative_path !== src || !isSafeAssetPath(src) ||
-      (sourceStatus === 'owner-approved' && media.approval_status !== 'approved')) {
-    return { ok: false, error: 'Select a valid media asset path.' };
+  if (!isValidLocalImagePath(src)) {
+    return { ok: false, error: 'Choose a valid local image under /images/.' };
   }
   if (alt.length < 5 || alt.length > 200) {
-    return { ok: false, error: 'Alt text must be 5–200 characters.' };
+    return { ok: false, error: 'Alt text must be between 5 and 200 characters.' };
   }
   if (caption.length < 3 || caption.length > 160) {
-    return { ok: false, error: 'Caption must be 3–160 characters.' };
+    return { ok: false, error: 'Caption must be between 3 and 160 characters.' };
   }
-  if (category !== 'Food' && category !== 'Coffee & Drinks' && category !== 'Social Moments') {
-    return { ok: false, error: 'Choose a valid gallery category.' };
+  if (!VALID_GALLERY_CATS.includes(category as Exclude<GalleryCategory, 'All'>)) {
+    return { ok: false, error: 'Select a valid gallery category.' };
   }
-  if (!Number.isSafeInteger(width) || width < 1 || !Number.isSafeInteger(height) || height < 1) {
-    return { ok: false, error: 'Width and height must be positive integers.' };
+  if (!Number.isSafeInteger(width) || width < 100 || width > 6000) {
+    return { ok: false, error: 'Width must be between 100 and 6000.' };
   }
-  if (!Number.isSafeInteger(sortOrder) || sortOrder < 0 || sortOrder > 9999) {
-    return { ok: false, error: 'Sort order must be 0–9999.' };
+  if (!Number.isSafeInteger(height) || height < 100 || height > 6000) {
+    return { ok: false, error: 'Height must be between 100 and 6000.' };
   }
 
   return {
     ok: true,
     data: {
       src,
-      assetId,
       alt,
       caption,
-      category,
-      width: Number(media.width),
-      height: Number(media.height),
+      category: category as Exclude<GalleryCategory, 'All'>,
+      width,
+      height,
       aspectClass,
       sourceStatus,
       featuredOnHome: Boolean(obj.featuredOnHome),
-      sortOrder,
+      sortOrder:
+        Number.isSafeInteger(Number(obj.sortOrder)) && Number(obj.sortOrder) >= 0
+          ? Number(obj.sortOrder)
+          : 100,
     },
   };
 }
@@ -482,13 +370,12 @@ export function createGalleryPhoto(input: GalleryPhotoInput): AdminGalleryPhoto 
   const now = new Date().toISOString();
   db.prepare(`
     INSERT INTO gallery_photos (
-      id, src, asset_id, alt, caption, category, width, height, aspect_class,
+      id, src, alt, caption, category, width, height, aspect_class,
       source_status, featured_on_home, sort_order, created_at, updated_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `).run(
     id,
     input.src,
-    input.assetId ?? null,
     input.alt,
     input.caption,
     input.category,
@@ -497,7 +384,7 @@ export function createGalleryPhoto(input: GalleryPhotoInput): AdminGalleryPhoto 
     input.aspectClass,
     input.sourceStatus,
     input.featuredOnHome ? 1 : 0,
-    input.sortOrder,
+    input.sortOrder ?? 100,
     now,
     now,
   );
@@ -509,16 +396,16 @@ export function updateGalleryPhoto(
   input: GalleryPhotoInput,
 ): AdminGalleryPhoto | null {
   const db = getDb();
-  if (!getGalleryPhotoById(id)) return null;
+  const existing = getGalleryPhotoById(id);
+  if (!existing) return null;
   const now = new Date().toISOString();
   db.prepare(`
     UPDATE gallery_photos
-    SET src = ?, asset_id = ?, alt = ?, caption = ?, category = ?, width = ?, height = ?,
+    SET src = ?, alt = ?, caption = ?, category = ?, width = ?, height = ?,
         aspect_class = ?, source_status = ?, featured_on_home = ?, sort_order = ?, updated_at = ?
     WHERE id = ?
   `).run(
     input.src,
-    input.assetId ?? null,
     input.alt,
     input.caption,
     input.category,
@@ -527,7 +414,7 @@ export function updateGalleryPhoto(
     input.aspectClass,
     input.sourceStatus,
     input.featuredOnHome ? 1 : 0,
-    input.sortOrder,
+    input.sortOrder ?? existing.sortOrder,
     now,
     id,
   );
@@ -553,15 +440,12 @@ function mapFaqRow(row: Record<string, unknown>): AdminFaqItem {
   };
 }
 
-export function listFaqs(publishedOnly = false): AdminFaqItem[] {
+export function listFaqs(options?: { publishedOnly?: boolean }): AdminFaqItem[] {
   const db = getDb();
-  const rows = (
-    publishedOnly
-      ? db
-          .prepare('SELECT * FROM faqs WHERE is_published = 1 ORDER BY sort_order ASC, id ASC')
-          .all()
-      : db.prepare('SELECT * FROM faqs ORDER BY sort_order ASC, id ASC').all()
-  ) as Array<Record<string, unknown>>;
+  const sql = options?.publishedOnly
+    ? 'SELECT * FROM faqs WHERE is_published = 1 ORDER BY sort_order ASC, question ASC'
+    : 'SELECT * FROM faqs ORDER BY sort_order ASC, question ASC';
+  const rows = db.prepare(sql).all() as Array<Record<string, unknown>>;
   return rows.map(mapFaqRow);
 }
 
@@ -580,9 +464,9 @@ export interface FaqInput {
   isPublished: boolean;
 }
 
-export function validateFaqInput(
-  raw: unknown,
-): { ok: true; data: FaqInput } | { ok: false; error: string } {
+export function validateFaqInput(raw: unknown):
+  | { ok: true; data: FaqInput }
+  | { ok: false; error: string } {
   if (!raw || typeof raw !== 'object') {
     return { ok: false, error: 'Invalid FAQ payload.' };
   }
@@ -652,16 +536,15 @@ function mapSettingsRow(row: Record<string, unknown>): CafeSettingsRecord {
     intervalMinutes: Number(row.interval_minutes),
     phoneDisplay: String(row.phone_display),
     phoneE164: String(row.phone_e164),
-    whatsappNumber: row.whatsapp_number ? String(row.whatsapp_number) : null,
+    whatsappNumber: String(row.whatsapp_number),
     whatsappConfirmed: Number(row.whatsapp_confirmed) === 1,
+    allowDemoWhatsappPreview: Number(row.allow_demo_whatsapp_preview) === 1,
     tagline: String(row.tagline),
     secondaryTagline: String(row.secondary_tagline),
     menuApproved: Number(row.menu_approved) === 1,
     venuePhotosApproved: Number(row.venue_photos_approved) === 1,
     officialLogoApproved: Number(row.official_logo_approved) === 1,
-    publicLaunchApproved: Number(row.public_launch_approved) === 1,
-    menuPdfUrl: row.menu_pdf_url ? String(row.menu_pdf_url) : null,
-    inventoryEnabled: Number(row.inventory_enabled) === 1,
+    demoMode: Number(row.demo_mode) === 1,
     updatedAt: String(row.updated_at),
   };
 }
@@ -672,18 +555,19 @@ export function getCafeSettings(): CafeSettingsRecord {
     .prepare('SELECT * FROM cafe_settings WHERE id = 1')
     .get() as Record<string, unknown> | undefined;
   if (!row) {
-    throw new Error('cafe_settings row (id=1) missing — run npm run db:migrate && npm run db:bootstrap.');
+    throw new Error('cafe_settings row (id=1) missing after migration.');
   }
   return mapSettingsRow(row);
 }
 
-export function validateCafeSettingsInput(
-  raw: unknown,
-): { ok: true; data: Omit<CafeSettingsRecord, 'updatedAt'> } | { ok: false; error: string } {
+export function validateCafeSettingsInput(raw: unknown):
+  | { ok: true; data: Omit<CafeSettingsRecord, 'updatedAt'> }
+  | { ok: false; error: string } {
   if (!raw || typeof raw !== 'object') {
     return { ok: false, error: 'Invalid settings payload.' };
   }
   const obj = raw as Record<string, unknown>;
+  const hhmm = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
 
   const hoursOpens = typeof obj.hoursOpens === 'string' ? obj.hoursOpens.trim() : '';
   const hoursCloses = typeof obj.hoursCloses === 'string' ? obj.hoursCloses.trim() : '';
@@ -692,15 +576,12 @@ export function validateCafeSettingsInput(
   const intervalMinutes = Number(obj.intervalMinutes);
   const phoneDisplay = typeof obj.phoneDisplay === 'string' ? obj.phoneDisplay.trim() : '';
   const phoneE164 = typeof obj.phoneE164 === 'string' ? obj.phoneE164.trim() : '';
-  const rawWa = typeof obj.whatsappNumber === 'string' ? obj.whatsappNumber.replace(/\D/g, '') : '';
-  const whatsappNumber = rawWa ? rawWa : null;
+  const whatsappNumber = typeof obj.whatsappNumber === 'string' ? obj.whatsappNumber.replace(/\D/g, '') : '';
   const tagline = typeof obj.tagline === 'string' ? obj.tagline.trim() : '';
   const secondaryTagline =
     typeof obj.secondaryTagline === 'string' ? obj.secondaryTagline.trim() : '';
-  const rawPdf =
-    typeof obj.menuPdfUrl === 'string' && obj.menuPdfUrl.trim() ? obj.menuPdfUrl.trim() : null;
 
-  if (!isValidTimeFormat(hoursOpens) || !isValidTimeFormat(hoursCloses) || !isValidTimeFormat(lastArrival)) {
+  if (!hhmm.test(hoursOpens) || !hhmm.test(hoursCloses) || !hhmm.test(lastArrival)) {
     return { ok: false, error: 'Hours and last arrival must use 24-hour HH:mm format.' };
   }
   if (hoursOpens >= hoursCloses || lastArrival > hoursCloses || lastArrival < hoursOpens) {
@@ -715,14 +596,8 @@ export function validateCafeSettingsInput(
   if (!/^\+91[6-9]\d{9}$/.test(phoneE164)) {
     return { ok: false, error: 'Phone E.164 must match +91 followed by a 10-digit Indian mobile number.' };
   }
-  if (whatsappNumber !== null && !/^91[6-9]\d{9}$/.test(whatsappNumber)) {
+  if (!/^91[6-9]\d{9}$/.test(whatsappNumber)) {
     return { ok: false, error: 'WhatsApp number must match 91 followed by a 10-digit Indian mobile number.' };
-  }
-  if (Boolean(obj.whatsappConfirmed) && whatsappNumber === null) {
-    return { ok: false, error: 'Enter a valid WhatsApp number before marking it confirmed.' };
-  }
-  if (rawPdf !== null && !/^\/[a-z0-9/_-]+\.pdf$/i.test(rawPdf)) {
-    return { ok: false, error: 'Menu PDF path must be a local path ending in .pdf.' };
   }
   if (phoneDisplay.length < 8 || phoneDisplay.length > 24) {
     return { ok: false, error: 'Display phone number must be 8–24 characters.' };
@@ -746,14 +621,13 @@ export function validateCafeSettingsInput(
       phoneE164,
       whatsappNumber,
       whatsappConfirmed: Boolean(obj.whatsappConfirmed),
+      allowDemoWhatsappPreview: Boolean(obj.allowDemoWhatsappPreview),
       tagline,
       secondaryTagline,
       menuApproved: Boolean(obj.menuApproved),
       venuePhotosApproved: Boolean(obj.venuePhotosApproved),
       officialLogoApproved: Boolean(obj.officialLogoApproved),
-      publicLaunchApproved: Boolean(obj.publicLaunchApproved),
-      menuPdfUrl: rawPdf,
-      inventoryEnabled: Boolean(obj.inventoryEnabled),
+      demoMode: Boolean(obj.demoMode),
     },
   };
 }
@@ -767,9 +641,10 @@ export function updateCafeSettings(
       UPDATE cafe_settings
       SET hours_opens = ?, hours_closes = ?, hours_display = ?, last_arrival = ?,
           interval_minutes = ?, phone_display = ?, phone_e164 = ?, whatsapp_number = ?,
-          whatsapp_confirmed = ?, tagline = ?, secondary_tagline = ?,
+          whatsapp_confirmed = ?, allow_demo_whatsapp_preview = ?,
+          tagline = ?, secondary_tagline = ?,
           menu_approved = ?, venue_photos_approved = ?, official_logo_approved = ?,
-          public_launch_approved = ?, menu_pdf_url = ?, inventory_enabled = ?, updated_at = ?
+          demo_mode = ?, updated_at = ?
       WHERE id = 1
     `).run(
       input.hoursOpens,
@@ -781,68 +656,18 @@ export function updateCafeSettings(
       input.phoneE164,
       input.whatsappNumber,
       input.whatsappConfirmed ? 1 : 0,
+      input.allowDemoWhatsappPreview ? 1 : 0,
       input.tagline,
       input.secondaryTagline,
       input.menuApproved ? 1 : 0,
       input.venuePhotosApproved ? 1 : 0,
       input.officialLogoApproved ? 1 : 0,
-      input.publicLaunchApproved ? 1 : 0,
-      input.menuPdfUrl,
-      input.inventoryEnabled ? 1 : 0,
+      input.demoMode ? 1 : 0,
       now,
     );
     const row = db
       .prepare('SELECT * FROM cafe_settings WHERE id = 1')
       .get() as Record<string, unknown>;
     return mapSettingsRow(row);
-  });
-}
-
-// -------- SITE CONTENT --------
-
-const CONTENT_DEFAULTS: SiteContentMap = {
-  hero_eyebrow: 'Ashiyana · Lucknow',
-  hero_headline: 'A little spice. A lot of vibe.',
-  hero_body:
-    'Coffee dates, delicious bites and conversations worth staying for. Discover your next favourite hangout in Ashiyana.',
-  vibe_heading: 'Come for the food. Stay for the vibe.',
-  vibe_body:
-    'Set in Food Park Ashiyana opposite NABARD, Perii Chillies brings together comforting cafe plates, fresh coffee and warm, relaxed hospitality.',
-  footer_note:
-    'Food Park Ashiyana, opposite NABARD, Sector H, LDA Colony, Lucknow, Uttar Pradesh 226012, India.',
-};
-
-export function getSiteContent(): SiteContentMap {
-  const db = getDb();
-  const rows = db
-    .prepare('SELECT key, value FROM site_content')
-    .all() as Array<{ key: string; value: string }>;
-  const map: SiteContentMap = { ...CONTENT_DEFAULTS };
-  for (const row of rows) {
-    if (row.key in map) {
-      map[row.key as keyof SiteContentMap] = row.value;
-    }
-  }
-  return map;
-}
-
-export function updateSiteContent(
-  updates: Partial<SiteContentMap>,
-  actorUserId: string,
-): SiteContentMap {
-  return runInTransaction((db) => {
-    const now = new Date().toISOString();
-    const stmt = db.prepare(`
-      INSERT INTO site_content (key, value, updated_by, updated_at)
-      VALUES (?, ?, ?, ?)
-      ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_by = excluded.updated_by, updated_at = excluded.updated_at
-    `);
-    for (const key of Object.keys(CONTENT_DEFAULTS) as Array<keyof SiteContentMap>) {
-      const val = updates[key];
-      if (typeof val === 'string' && val.trim().length > 0 && val.trim().length <= 400) {
-        stmt.run(key, val.trim(), actorUserId, now);
-      }
-    }
-    return getSiteContent();
   });
 }

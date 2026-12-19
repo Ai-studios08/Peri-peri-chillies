@@ -1,33 +1,33 @@
 import React from 'react';
 import { GalleryManager } from '@/components/admin/GalleryManager';
 import { requireAdminPageSession } from '@/lib/auth/page-guard';
-import { listMediaAssets } from '@/lib/media/storage';
-import { listAllGalleryPhotos } from '@/lib/repositories/content';
+import { listGalleryPhotos } from '@/lib/repositories/content';
 
 export const dynamic = 'force-dynamic';
 
 export default async function AdminGalleryPage() {
-  const session = await requireAdminPageSession('/admin/gallery', 'gallery:manage');
-  if (!session) return null;
+  const session = await requireAdminPageSession('/admin/gallery');
+  if (!session) {
+    return null;
+  }
+
+  const items = listGalleryPhotos();
 
   return (
     <div className="space-y-6">
       <header>
         <p className="text-xs font-bold tracking-[0.14em] text-chilli uppercase">
-          Editorial Media Library
+          Visuals
         </p>
         <h1 className="font-display mt-1 text-3xl font-extrabold text-charcoal">
-          Gallery & Media
+          Gallery Manager
         </h1>
         <p className="mt-1 text-sm text-muted">
-          Upload validated originals privately, approve derivatives, and publish approved gallery placements.
+          Manage captions, categories, approval labels, and homepage gallery selection.
         </p>
       </header>
 
-      <GalleryManager
-        initialItems={listAllGalleryPhotos()}
-        initialAssets={listMediaAssets()}
-      />
+      <GalleryManager initialItems={items} />
     </div>
   );
 }

@@ -135,8 +135,7 @@ export function resolveSessionByToken(
   const isExpired = Date.parse(row.expires_at) <= nowMs;
   const versionMismatch = row.sess_version !== row.user_version;
   const isDisabled = row.is_active !== 1;
-  const invalidRole =
-    row.role !== 'customer' && row.role !== 'staff' && row.role !== 'admin';
+  const invalidRole = row.role !== 'customer' && row.role !== 'admin';
 
   if (isExpired || versionMismatch || isDisabled || invalidRole) {
     db.prepare('DELETE FROM sessions WHERE id = ?').run(row.session_id);

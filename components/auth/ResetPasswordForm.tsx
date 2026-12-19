@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import Link from 'next/link';
 import { CheckCircle2, Eye, EyeOff, KeyRound, Loader2 } from 'lucide-react';
 
@@ -8,13 +8,7 @@ interface ResetPasswordFormProps {
   token: string;
 }
 
-export function ResetPasswordForm({ token: legacyToken }: ResetPasswordFormProps) {
-  const [token, setToken] = useState(legacyToken);
-  useEffect(() => {
-    const fragment = new URLSearchParams(window.location.hash.slice(1)).get('token');
-    if (fragment) setToken(fragment);
-    if (fragment || legacyToken) window.history.replaceState(null, '', window.location.pathname);
-  }, [legacyToken]);
+export function ResetPasswordForm({ token }: ResetPasswordFormProps) {
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [done, setDone] = useState<string | null>(null);

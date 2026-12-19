@@ -1,46 +1,20 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getGuestAccessFromRequest } from '@/lib/auth/guest-access';
 import { canAccessReservation } from '@/lib/auth/permissions';
-import { getSessionFromRequest } from '@/lib/auth/session';
-import {
-  getReservationByIdForCustomer,
-  getReservationByIdForStaff,
-} from '@/lib/repositories/reservations';
+import { requireApiPermission } from '@/lib/auth/session';
+import { getReservationById } from '@/lib/repositories/reservations';
 
 export async function GET(
   req: NextRequest,
   context: { params: Promise<{ id: string }> },
 ) {
+  const auth = requireApiPermission(req, 'reservation:read_own');
+  if (!auth.ok) return auth.response;
+
   const { id } = await context.params;
-  const session = getSessionFromRequest(req);
-  const guestCap = getGuestAccessFromRequest(req);
-
-  if (session) {
-    const isStaff = session.user.role === 'staff' || session.user.role === 'admin';
-    if (isStaff) {
-      const staffRecord = getReservationByIdForStaff(id);
-      if (!staffRecord) {
-        return NextResponse.json({ error: 'Reservation not found.' }, { status: 404 });
-      }
-      return NextResponse.json({ reservation: staffRecord });
-    }
-    const record = getReservationByIdForCustomer(id);
-    if (!record || !canAccessReservation(session.user, record.userId)) {
-      return NextResponse.json({ error: 'Reservation not found.' }, { status: 404 });
-    }
-    return NextResponse.json({ reservation: record });
+  const record = getReservationById(id);
+  if (!record || !canAccessReservation(auth.session.user, record.userId)) {
+    return NextResponse.json({ error: 'Reservation not found.' }, { status: 404 });
   }
 
-  if (guestCap && guestCap.reservationId === id) {
-    const record = getReservationByIdForCustomer(id);
-    if (!record) {
-      return NextResponse.json({ error: 'Reservation not found.' }, { status: 404 });
-    }
-    return NextResponse.json({ reservation: record });
-  }
-
-  return NextResponse.json(
-    { error: 'Authentication required. Please sign in or use your booking receipt session.' },
-    { status: 401 },
-  );
+  return NextResponse.json({ reservation: record });
 }

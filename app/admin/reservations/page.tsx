@@ -1,42 +1,33 @@
 import React from 'react';
 import { ReservationsManager } from '@/components/admin/ReservationsManager';
 import { requireAdminPageSession } from '@/lib/auth/page-guard';
-import { getActiveBookingPolicy, listDiningTables } from '@/lib/booking/inventory';
-import { listReservationsPaginated } from '@/lib/booking/service';
-import { getTodayKolkataDateString } from '@/lib/date-time';
+import { listAllReservations } from '@/lib/repositories/reservations';
 
 export const dynamic = 'force-dynamic';
 
 export default async function AdminReservationsPage() {
-  const session = await requireAdminPageSession('/admin/reservations', 'reservation:manage_all');
-  if (!session) return null;
+  const session = await requireAdminPageSession('/admin/reservations');
+  if (!session) {
+    return null;
+  }
 
-  const todayIst = getTodayKolkataDateString();
-  const paged = listReservationsPaginated({ date: todayIst, page: 1, pageSize: 25 });
-  const tables = listDiningTables();
-  const policy = getActiveBookingPolicy();
+  const items = listAllReservations();
 
   return (
     <div className="space-y-6">
       <header>
         <p className="text-xs font-bold tracking-[0.14em] text-chilli uppercase">
-          Unified Service Diary
+          Operations
         </p>
         <h1 className="font-display mt-1 text-3xl font-extrabold text-charcoal">
-          Reservations & Enquiries
+          Reservations & Celebrations
         </h1>
         <p className="mt-1 text-sm text-muted">
-          Single diary across online bookings, WhatsApp enquiries, phone calls, and walk-ins. Lookup references before adding manual entries.
+          Review incoming guest and customer requests, update statuses, and add confirmation notes.
         </p>
       </header>
 
-      <ReservationsManager
-        initialItems={paged.items}
-        initialTotal={paged.total}
-        initialDate={todayIst}
-        tables={tables}
-        pendingConsumesInventory={policy.pendingConsumesInventory}
-      />
+      <ReservationsManager initialItems={items} />
     </div>
   );
 }

@@ -4,7 +4,7 @@ import { requireApiPermission } from '@/lib/auth/session';
 import { recordAuditEvent } from '@/lib/audit';
 import {
   createGalleryPhoto,
-  listAllGalleryPhotos,
+  listGalleryPhotos,
   validateGalleryInput,
 } from '@/lib/repositories/content';
 
@@ -12,7 +12,7 @@ export async function GET(req: NextRequest) {
   const auth = requireApiPermission(req, 'gallery:manage');
   if (!auth.ok) return auth.response;
 
-  return NextResponse.json({ items: listAllGalleryPhotos() });
+  return NextResponse.json({ items: listGalleryPhotos() });
 }
 
 export async function POST(req: NextRequest) {
