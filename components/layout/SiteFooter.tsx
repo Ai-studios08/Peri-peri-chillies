@@ -3,7 +3,14 @@
 import React from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { Clock, ExternalLink, Instagram, MapPin, Phone } from 'lucide-react';
+import {
+  Clock,
+  ExternalLink,
+  Instagram,
+  MapPin,
+  MessageCircle,
+  Phone,
+} from 'lucide-react';
 import { BrandLockup } from '@/components/brand/BrandLogo';
 import { businessConfig, navigationLinks } from '@/config/business';
 
@@ -13,7 +20,7 @@ export interface FooterCafeSettings {
   hoursDisplay: string;
   tagline: string;
   secondaryTagline: string;
-  demoMode: boolean;
+  whatsappUrl?: string | null;
 }
 
 export function SiteFooter({ settings }: { settings?: FooterCafeSettings }) {
@@ -29,13 +36,12 @@ export function SiteFooter({ settings }: { settings?: FooterCafeSettings }) {
   const tagline = settings?.tagline ?? businessConfig.tagline;
   const secondaryTagline =
     settings?.secondaryTagline ?? businessConfig.secondaryTagline;
-  const demoMode = settings?.demoMode ?? businessConfig.demoMode;
+  const whatsappUrl = settings?.whatsappUrl ?? null;
 
   return (
     <footer className="border-t border-charcoal bg-charcoal text-cream">
       <div className="mx-auto max-w-[1240px] px-4 pt-12 pb-24 sm:px-6 md:pb-14 lg:px-10 lg:pt-16 lg:pb-16">
         <div className="grid gap-10 md:grid-cols-2 lg:grid-cols-12">
-          {/* Brand column */}
           <div className="lg:col-span-4">
             <Link href="/" className="inline-block rounded-lg">
               <BrandLockup variant="light-on-dark" />
@@ -51,8 +57,19 @@ export function SiteFooter({ settings }: { settings?: FooterCafeSettings }) {
                 href="/reservation"
                 className="inline-flex min-h-[44px] items-center rounded-lg bg-chilli px-4 py-2.5 text-sm font-semibold text-warm-white transition hover:bg-chilli-dark"
               >
-                Book a Table
+                Book online
               </Link>
+              {whatsappUrl && (
+                <a
+                  href={whatsappUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-whatsapp px-4 py-2.5 text-sm font-semibold text-warm-white transition hover:bg-whatsapp-dark"
+                >
+                  <MessageCircle className="h-4 w-4" aria-hidden="true" />
+                  <span>WhatsApp</span>
+                </a>
+              )}
               <a
                 href={businessConfig.instagram.url}
                 target="_blank"
@@ -65,7 +82,6 @@ export function SiteFooter({ settings }: { settings?: FooterCafeSettings }) {
             </div>
           </div>
 
-          {/* Navigation column */}
           <div className="lg:col-span-3">
             <h2 className="font-display text-sm font-bold tracking-wider text-cream/70 uppercase">
               Explore
@@ -86,13 +102,20 @@ export function SiteFooter({ settings }: { settings?: FooterCafeSettings }) {
                   href="/reservation"
                   className="inline-block py-0.5 text-sm font-medium text-[#F58C80] transition hover:text-warm-white hover:underline"
                 >
-                  Table Reservation
+                  Table Booking
+                </Link>
+              </li>
+              <li>
+                <Link
+                  href="/account"
+                  className="inline-block py-0.5 text-sm text-cream/85 transition hover:text-warm-white hover:underline"
+                >
+                  My Bookings
                 </Link>
               </li>
             </ul>
           </div>
 
-          {/* Visit & Contact column */}
           <div className="lg:col-span-5">
             <h2 className="font-display text-sm font-bold tracking-wider text-cream/70 uppercase">
               Visit Perii Chillies – Ashiyana
@@ -139,17 +162,10 @@ export function SiteFooter({ settings }: { settings?: FooterCafeSettings }) {
           </div>
         </div>
 
-        <div className="mt-10 flex flex-col gap-4 border-t border-cream/15 pt-6 text-xs text-cream/70 sm:flex-row sm:items-center sm:justify-between md:pr-44">
-          <div className="space-y-1">
-            <p>
-              © {year} {businessConfig.fullName}. All rights reserved.
-            </p>
-            {demoMode && (
-              <p className="text-cream/60">
-                Private proposal demo — illustrative visuals & draft items await final owner confirmation before public launch.
-              </p>
-            )}
-          </div>
+        <div className="mt-10 flex flex-col gap-4 border-t border-cream/15 pt-6 text-xs text-cream/70 sm:flex-row sm:items-center sm:justify-between md:pr-36">
+          <p>
+            © {year} {businessConfig.fullName}. All rights reserved.
+          </p>
           <div className="flex flex-wrap gap-5">
             <Link href="/privacy" className="hover:text-warm-white hover:underline">
               Privacy Policy

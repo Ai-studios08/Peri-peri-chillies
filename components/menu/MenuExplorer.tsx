@@ -1,18 +1,16 @@
 'use client';
 
 import React, { useMemo, useState } from 'react';
-import Image from 'next/image';
+import Image from '@/components/brand/CafeImage';
 import Link from 'next/link';
 import { FileText, Search, UtensilsCrossed, X } from 'lucide-react';
 import { businessConfig } from '@/config/business';
-import {
-  MENU_CATEGORIES,
-  MenuCategory,
-  MenuItem,
-} from '@/data/menu';
+import type { MenuCategory } from '@/data/menu';
+import { MENU_CATEGORIES } from '@/data/menu';
+import type { AdminMenuItem } from '@/lib/repositories/content';
 
 interface MenuExplorerProps {
-  items: MenuItem[];
+  items: AdminMenuItem[];
   phoneDisplay?: string;
 }
 
@@ -50,8 +48,16 @@ export function MenuExplorer({
           Full dine-in menu coming soon
         </h2>
         <p className="mx-auto mt-2 max-w-md text-sm text-muted">
-          Please call {phoneDisplay} or visit us at Food Park Ashiyana for today&apos;s freshly prepared selection and prices.
+          Our published dine-in menu is being updated with confirmed prices. Please call {phoneDisplay} or book a table to check today&apos;s selection.
         </p>
+        <div className="mt-5 flex flex-wrap justify-center gap-3">
+          <Link
+            href="/reservation"
+            className="inline-flex min-h-[44px] items-center rounded-xl bg-chilli px-5 py-2 text-sm font-bold text-warm-white"
+          >
+            Book a Table
+          </Link>
+        </div>
       </div>
     );
   }
@@ -103,14 +109,13 @@ export function MenuExplorer({
 
       {/* Scrollable category filter pills */}
       <div
-        role="tablist"
+        role="group"
         aria-label="Menu categories"
         className="no-scrollbar -mx-4 flex gap-2 overflow-x-auto px-4 pb-1 sm:mx-0 sm:flex-wrap sm:px-0"
       >
         <button
           type="button"
-          role="tab"
-          aria-selected={selectedCategory === 'All'}
+          aria-pressed={selectedCategory === 'All'}
           onClick={() => setSelectedCategory('All')}
           className={`min-h-[44px] shrink-0 rounded-full border px-4 py-2 text-sm font-semibold transition ${
             selectedCategory === 'All'
@@ -127,8 +132,7 @@ export function MenuExplorer({
             <button
               key={category}
               type="button"
-              role="tab"
-              aria-selected={active}
+              aria-pressed={active}
               onClick={() => setSelectedCategory(category)}
               className={`min-h-[44px] shrink-0 rounded-full border px-4 py-2 text-sm font-semibold transition ${
                 active
@@ -164,7 +168,7 @@ export function MenuExplorer({
         </div>
       ) : (
         <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-          {filteredItems.map((item) => (
+          {filteredItems.map((item, index) => (
             <article
               key={item.id}
               className="group flex flex-col overflow-hidden rounded-xl border border-border bg-warm-white shadow-xs transition hover:border-coffee/40 hover:shadow-md"
@@ -172,16 +176,12 @@ export function MenuExplorer({
               <div className="relative aspect-[4/3] w-full overflow-hidden bg-cream-deep">
                 <Image
                   src={item.image}
+                  defer={index > 0}
                   alt={item.alt}
                   fill
-                  sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 25vw"
+                  cap={828} sizes="(min-width: 1280px) 270px, (min-width: 1240px) 369px, (min-width: 1024px) calc((100vw - 134px) / 3), (min-width: 640px) calc(50vw - 38px), calc(100vw - 34px)"
                   className="object-cover transition duration-500 group-hover:scale-[1.03]"
                 />
-                {!item.approved && (
-                  <span className="absolute top-2.5 left-2.5 rounded-md bg-charcoal/85 px-2.5 py-1 text-[11px] font-medium text-warm-white backdrop-blur-xs">
-                    Illustrative Demo
-                  </span>
-                )}
               </div>
 
               <div className="flex flex-1 flex-col p-4">
@@ -220,6 +220,12 @@ export function MenuExplorer({
                 <p className="mt-1.5 flex-1 text-sm leading-relaxed text-muted">
                   {item.description}
                 </p>
+
+                {item.allergenNotes && (
+                  <p className="mt-1 text-xs text-coffee">
+                    Allergens: {item.allergenNotes}
+                  </p>
+                )}
 
                 <div className="mt-4 flex items-center justify-between border-t border-border/70 pt-3">
                   {item.priceINR !== null ? (

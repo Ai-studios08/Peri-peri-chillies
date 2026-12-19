@@ -3,10 +3,30 @@ import { guardMutationRequest, readJsonBody } from '@/lib/auth/api-guard';
 import { requireApiPermission } from '@/lib/auth/session';
 import { recordAuditEvent } from '@/lib/audit';
 import {
-  RESERVATION_STATUSES,
-  ReservationStatus,
-  adminUpdateReservation,
-} from '@/lib/repositories/reservations';
+  BookingError,
+  listReservationEvents,
+  rescheduleReservationAtomically,
+  transitionReservationStatus,
+} from '@/lib/booking/service';
+import { RESERVATION_STATUSES, type ReservationStatus } from '@/lib/constants';
+import { isValidDateFormat, isValidTimeFormat } from '@/lib/date-time';
+import { getReservationByIdForStaff } from '@/lib/repositories/reservations';
+import { parseGuestCount } from '@/lib/validation';
+
+export async function GET(
+  req: NextRequest,
+  context: { params: Promise<{ id: string }> },
+) {
+  const auth = requireApiPermission(req, 'reservation:manage_all');
+  if (!auth.ok) return auth.response;
+
+  const { id } = await context.params;
+  const reservation = getReservationByIdForStaff(id);
+  if (!reservation) {
+    return NextResponse.json({ error: 'Reservation not found.' }, { status: 404 });
+  }
+  return NextResponse.json({ reservation, events: listReservationEvents(id) });
+}
 
 export async function PATCH(
   req: NextRequest,
@@ -22,39 +42,113 @@ export async function PATCH(
   if (!bodyResult.ok) return bodyResult.response;
   const body = bodyResult.data;
 
-  const status = typeof body.status === 'string' ? body.status : '';
-  if (!RESERVATION_STATUSES.includes(status as ReservationStatus)) {
-    return NextResponse.json(
-      { error: 'Select a valid reservation status.' },
-      { status: 400 },
-    );
-  }
-
-  const adminNote =
-    body.adminNote === undefined
-      ? undefined
-      : typeof body.adminNote === 'string'
-        ? body.adminNote
-        : null;
-
   const { id } = await context.params;
-  const updated = adminUpdateReservation(id, {
-    status: status as ReservationStatus,
-    adminNote,
-  });
+  const expectedVersion =
+    typeof body.version === 'number' && Number.isSafeInteger(body.version)
+      ? body.version
+      : undefined;
 
-  if (!updated) {
-    return NextResponse.json({ error: 'Reservation not found.' }, { status: 404 });
+  if (expectedVersion === undefined) {
+    return NextResponse.json({ error: 'Refresh this booking before editing.' }, { status: 409 });
   }
 
-  recordAuditEvent({
-    actorUserId: auth.session.user.id,
-    actorEmail: auth.session.user.email,
-    action: 'admin.reservation.update',
-    entityType: 'reservation',
-    entityId: updated.id,
-    summary: `Updated ${updated.referenceCode} status to ${updated.status}`,
-  });
+  const preferredTableIds = Array.isArray(body.preferredTableIds)
+    ? body.preferredTableIds.filter((v): v is string => typeof v === 'string' && v.length > 0)
+    : undefined;
 
-  return NextResponse.json({ reservation: updated });
+  try {
+    // Support atomic reschedule when newDate/newTime provided
+    if (typeof body.newDate === 'string' && typeof body.newTime === 'string') {
+      if (!isValidDateFormat(body.newDate) || !isValidTimeFormat(body.newTime)) {
+        return NextResponse.json(
+          { error: 'New date (YYYY-MM-DD) and time (HH:mm) must be valid.' },
+          { status: 400 },
+        );
+      }
+      const parsedGuests =
+        body.newGuests !== undefined
+          ? parseGuestCount(String(body.newGuests), { min: 1, max: 100 })
+          : undefined;
+      if (parsedGuests === null) {
+        return NextResponse.json(
+          { error: 'Guest count must be a whole number from 1 to 100.' },
+          { status: 400 },
+        );
+      }
+      const moved = rescheduleReservationAtomically({
+        reservationId: id,
+        newDate: body.newDate,
+        newTime: body.newTime,
+        newGuests: parsedGuests ?? undefined,
+        expectedVersion,
+        actorUserId: auth.session.user.id,
+        actorRole: auth.session.user.role,
+        preferredTableIds,
+      });
+      recordAuditEvent({
+        actorUserId: auth.session.user.id,
+        actorEmail: auth.session.user.email,
+        action: 'admin.reservation.reschedule',
+        entityType: 'reservation',
+        entityId: moved.id,
+        summary: `Rescheduled ${moved.referenceCode} to ${moved.reservationDate} ${moved.arrivalTime}`,
+      });
+      return NextResponse.json({
+        reservation: moved,
+        events: listReservationEvents(id),
+      });
+    }
+
+    const status = typeof body.status === 'string' ? body.status : '';
+    if (!RESERVATION_STATUSES.includes(status as ReservationStatus)) {
+      return NextResponse.json(
+        { error: 'Select a valid reservation status.' },
+        { status: 400 },
+      );
+    }
+
+    const adminNote =
+      body.adminNote === undefined
+        ? undefined
+        : typeof body.adminNote === 'string'
+          ? body.adminNote
+          : null;
+    const internalNote =
+      body.internalNote === undefined
+        ? undefined
+        : typeof body.internalNote === 'string'
+          ? body.internalNote
+          : null;
+
+    const updated = transitionReservationStatus({
+      reservationId: id,
+      targetStatus: status as ReservationStatus,
+      expectedVersion,
+      actorUserId: auth.session.user.id,
+      actorRole: auth.session.user.role,
+      adminNote,
+      internalNote,
+      preferredTableIds,
+      enforceCutoff: false,
+    });
+
+    recordAuditEvent({
+      actorUserId: auth.session.user.id,
+      actorEmail: auth.session.user.email,
+      action: 'admin.reservation.update',
+      entityType: 'reservation',
+      entityId: updated.id,
+      summary: `Updated ${updated.referenceCode} status to ${updated.status}`,
+    });
+
+    return NextResponse.json({
+      reservation: updated,
+      events: listReservationEvents(id),
+    });
+  } catch (err) {
+    if (err instanceof BookingError) {
+      return NextResponse.json({ error: err.message, code: err.code }, { status: err.statusCode });
+    }
+    return NextResponse.json({ error: 'Could not update reservation.' }, { status: 500 });
+  }
 }

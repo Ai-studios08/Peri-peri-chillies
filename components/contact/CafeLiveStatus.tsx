@@ -6,6 +6,7 @@ import { CafeOpenStatus, getCafeOpenStatus } from '@/lib/date-time';
 
 interface CafeLiveStatusProps {
   schedule?: {
+    isOpen: boolean;
     opens: string;
     closes: string;
     display: string;

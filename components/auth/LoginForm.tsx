@@ -31,7 +31,7 @@ export function LoginForm({ nextParam }: LoginFormProps) {
       });
       const payload = (await res.json()) as {
         error?: string;
-        user?: { role: 'customer' | 'admin' };
+        user?: { role: 'customer' | 'staff' | 'admin' };
       };
 
       if (!res.ok || !payload.user) {
@@ -39,7 +39,12 @@ export function LoginForm({ nextParam }: LoginFormProps) {
         return;
       }
 
-      const defaultTarget = payload.user.role === 'admin' ? '/admin' : '/account';
+      const defaultTarget =
+        payload.user.role === 'admin'
+          ? '/admin'
+          : payload.user.role === 'staff'
+            ? '/admin/reservations'
+            : '/account';
       const destination = nextParam
         ? safeNextPath(nextParam, defaultTarget)
         : defaultTarget;

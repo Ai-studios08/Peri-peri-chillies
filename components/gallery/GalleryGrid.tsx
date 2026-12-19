@@ -1,16 +1,14 @@
 'use client';
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import Image from 'next/image';
+import Image from '@/components/brand/CafeImage';
 import { ChevronLeft, ChevronRight, Expand, X } from 'lucide-react';
-import {
-  GALLERY_CATEGORIES,
-  GalleryCategory,
-  GalleryPhoto,
-} from '@/data/gallery';
+import type { GalleryCategory } from '@/data/gallery';
+import { GALLERY_CATEGORIES } from '@/data/gallery';
+import type { AdminGalleryPhoto } from '@/lib/repositories/content';
 
 interface GalleryGridProps {
-  photos: GalleryPhoto[];
+  photos: Array<Pick<AdminGalleryPhoto, 'id' | 'src' | 'alt' | 'caption' | 'category' | 'width' | 'height' | 'sourceStatus'>>;
 }
 
 export function GalleryGrid({ photos }: GalleryGridProps) {
@@ -122,7 +120,7 @@ export function GalleryGrid({ photos }: GalleryGridProps) {
     <div className="space-y-7">
       {/* Filter pills */}
       <div
-        role="tablist"
+        role="group"
         aria-label="Gallery categories"
         className="no-scrollbar -mx-4 flex gap-2 overflow-x-auto px-4 pb-1 sm:mx-0 sm:flex-wrap sm:px-0"
       >
@@ -132,8 +130,7 @@ export function GalleryGrid({ photos }: GalleryGridProps) {
             <button
               key={cat}
               type="button"
-              role="tab"
-              aria-selected={active}
+              aria-pressed={active}
               onClick={() => {
                 setCategory(cat);
                 setActiveIndex(null);
@@ -174,20 +171,20 @@ export function GalleryGrid({ photos }: GalleryGridProps) {
                 >
                   <Image
                     src={photo.src}
+                    defer={index > 0}
                     alt={photo.alt}
                     fill
+                    cap={828}
                     sizes={
                       isFeatureWide
-                        ? '(max-width: 768px) 100vw, 66vw'
-                        : '(max-width: 768px) 50vw, 33vw'
+                        ? '(min-width: 1240px) 765px, (min-width: 1024px) calc(66.67vw - 62px), (min-width: 768px) calc(66.67vw - 41px), calc(100vw - 34px)'
+                        : '(min-width: 1240px) 371px, (min-width: 1024px) calc(33.33vw - 42px), (min-width: 768px) calc(33.33vw - 32px), calc(50vw - 25px)'
                     }
                     className="object-cover transition duration-500 group-hover:scale-[1.03]"
                   />
                 </div>
                 <span className="absolute top-2.5 left-2.5 rounded-md bg-charcoal/80 px-2 py-0.5 text-[10px] font-medium text-warm-white sm:text-[11px]">
-                  {photo.sourceStatus === 'owner-approved'
-                    ? photo.category
-                    : 'Illustrative Demo'}
+                  {photo.category}
                 </span>
                 <span className="absolute right-2.5 bottom-2.5 inline-flex h-8 w-8 items-center justify-center rounded-full bg-charcoal/75 text-warm-white opacity-90 transition group-hover:bg-chilli">
                   <Expand className="h-3.5 w-3.5" aria-hidden="true" />
@@ -234,10 +231,7 @@ export function GalleryGrid({ photos }: GalleryGridProps) {
                   {activePhoto.caption}
                 </h2>
                 <p className="text-xs text-cream/70">
-                  {activeIndex !== null ? `${activeIndex + 1} of ${visiblePhotos.length}` : ''} ·{' '}
-                  {activePhoto.sourceStatus === 'owner-approved'
-                    ? 'Official cafe photo'
-                    : 'Illustrative demo visual (awaiting owner photos)'}
+                  {activeIndex !== null ? `${activeIndex + 1} of ${visiblePhotos.length}` : ''} · {activePhoto.category}
                 </p>
               </div>
               <button
@@ -257,6 +251,7 @@ export function GalleryGrid({ photos }: GalleryGridProps) {
                 alt={activePhoto.alt}
                 width={activePhoto.width}
                 height={activePhoto.height}
+                loading="eager" sizes="(min-width: 1040px) 948px, calc(94vw - 24px)"
                 className="max-h-[65dvh] w-auto rounded-lg object-contain"
               />
 

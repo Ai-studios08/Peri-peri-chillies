@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  PRIVATE_DISALLOW_PATHS,
   PUBLIC_ROUTES,
   buildPageMetadata,
   getValidatedSiteOrigin,
@@ -19,18 +20,16 @@ describe('SEO configuration and metadata helpers', () => {
     );
   });
 
-  it('keeps site non-indexable unless demoMode is off, launch approved, and domain set', () => {
+  it('keeps site non-indexable unless launch is approved AND a real domain is set', () => {
     expect(
       isIndexableSite({
-        demoMode: true,
         publicLaunchApproved: false,
-        publicDomain: null,
+        publicDomain: 'https://perii-ashiyana.in',
       }),
     ).toBe(false);
 
     expect(
       isIndexableSite({
-        demoMode: false,
         publicLaunchApproved: true,
         publicDomain: null,
       }),
@@ -38,14 +37,13 @@ describe('SEO configuration and metadata helpers', () => {
 
     expect(
       isIndexableSite({
-        demoMode: false,
         publicLaunchApproved: true,
         publicDomain: 'https://perii-ashiyana.in',
       }),
     ).toBe(true);
   });
 
-  it('generates route-specific OpenGraph metadata without leaking localhost canonicals', () => {
+  it('generates route-specific metadata without leaking localhost canonicals', () => {
     const meta = buildPageMetadata({
       title: 'Food & Drinks Menu',
       description: 'Explore our dine-in menu.',
@@ -57,8 +55,10 @@ describe('SEO configuration and metadata helpers', () => {
     expect(meta.openGraph?.description).toBe('Explore our dine-in menu.');
   });
 
-  it('escapes < characters in serialized JSON-LD and keeps 9 public routes', () => {
+  it('escapes < in JSON-LD, keeps 9 public routes, and disallows private paths', () => {
     expect(PUBLIC_ROUTES).toHaveLength(9);
+    expect(PRIVATE_DISALLOW_PATHS).toContain('/admin');
+    expect(PRIVATE_DISALLOW_PATHS).toContain('/reservations');
     const json = serializeJsonLd({ name: 'Cafe </script>' });
     expect(json).not.toContain('</script>');
     expect(json).toContain('\\u003c/script>');

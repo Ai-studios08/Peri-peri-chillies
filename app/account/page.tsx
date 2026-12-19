@@ -1,3 +1,4 @@
+import Link from 'next/link';
 import React from 'react';
 import type { Metadata } from 'next';
 import { redirect } from 'next/navigation';
@@ -12,16 +13,18 @@ export const metadata: Metadata = {
   robots: { index: false, follow: false },
 };
 
-export default async function AccountPage() {
+export default async function AccountPage({ searchParams }: { searchParams: Promise<{ page?: string }> }) {
+  const page = Math.max(1, Math.min(100000, Math.floor(Number((await searchParams).page)) || 1));
   const session = await getCurrentSession();
   if (!session) {
     redirect('/login?next=/account');
   }
 
-  const reservations = listReservationsForUser(session.user.id);
+  const reservations = listReservationsForUser(session.user.id, page);
 
   return (
-    <AccountDashboard
+    <>
+    <AccountDashboard key={page}
       initialUser={{
         id: session.user.id,
         name: session.user.name,
@@ -29,7 +32,14 @@ export default async function AccountPage() {
         phoneE164: session.user.phoneE164,
         role: session.user.role,
       }}
-      initialReservations={reservations}
+      initialReservations={reservations.slice(0, 25)}
     />
+    {(page > 1 || reservations.length > 25) && (
+      <nav aria-label="Booking history" className="mb-8 flex justify-center gap-6 font-bold text-chilli">
+        {page > 1 && <Link href={'/account?page=' + (page - 1)}>Newer bookings</Link>}
+        {reservations.length > 25 && <Link href={'/account?page=' + (page + 1)}>Older bookings</Link>}
+      </nav>
+    )}
+    </>
   );
 }
