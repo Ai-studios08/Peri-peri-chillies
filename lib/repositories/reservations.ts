@@ -1,56 +1,61 @@
-import crypto from 'node:crypto';
 import { getDb } from '@/lib/db';
-import { generateReferenceCode } from '@/lib/auth/crypto';
 import {
   RESERVATION_STATUSES,
   type ReservationKind,
   type ReservationStatus,
 } from '@/lib/constants';
+import {
+  createReservationAtomically,
+  listReservationsPaginated,
+  toCustomerView,
+  toStaffView,
+  transitionReservationStatus,
+  type CustomerReservationView,
+  type StaffReservationView,
+} from '@/lib/booking/service';
 
 export { RESERVATION_STATUSES, type ReservationKind, type ReservationStatus };
+export type ReservationRecord = CustomerReservationView;
+export type { StaffReservationView };
 
-export interface ReservationRecord {
-  id: string;
-  referenceCode: string;
-  userId: string | null;
-  kind: ReservationKind;
-  name: string;
-  phoneE164: string;
-  reservationDate: string;
-  arrivalTime: string;
-  arrivalTimeLabel: string;
-  guests: number;
-  occasion: string;
-  seating: string;
-  arrangements: string | null;
-  notes: string | null;
-  status: ReservationStatus;
-  adminNote: string | null;
-  createdAt: string;
-  updatedAt: string;
+export function getReservationByIdForStaff(id: string): StaffReservationView | null {
+  const db = getDb();
+  const row = db
+    .prepare('SELECT * FROM reservations WHERE id = ?')
+    .get(id) as Record<string, unknown> | undefined;
+  return row ? toStaffView(row) : null;
 }
 
-function mapReservationRow(row: Record<string, unknown>): ReservationRecord {
-  return {
-    id: String(row.id),
-    referenceCode: String(row.reference_code),
-    userId: row.user_id ? String(row.user_id) : null,
-    kind: row.kind as ReservationKind,
-    name: String(row.name),
-    phoneE164: String(row.phone_e164),
-    reservationDate: String(row.reservation_date),
-    arrivalTime: String(row.arrival_time),
-    arrivalTimeLabel: String(row.arrival_time_label),
-    guests: Number(row.guests),
-    occasion: String(row.occasion),
-    seating: String(row.seating),
-    arrangements: row.arrangements ? String(row.arrangements) : null,
-    notes: row.notes ? String(row.notes) : null,
-    status: row.status as ReservationStatus,
-    adminNote: row.admin_note ? String(row.admin_note) : null,
-    createdAt: String(row.created_at),
-    updatedAt: String(row.updated_at),
-  };
+export function getReservationByIdForCustomer(id: string): CustomerReservationView | null {
+  const db = getDb();
+  const row = db
+    .prepare('SELECT * FROM reservations WHERE id = ?')
+    .get(id) as Record<string, unknown> | undefined;
+  return row ? toCustomerView(row) : null;
+}
+
+export function getReservationById(id: string): CustomerReservationView | null {
+  return getReservationByIdForCustomer(id);
+}
+
+export function listReservationsForUser(userId: string): CustomerReservationView[] {
+  const db = getDb();
+  const rows = db
+    .prepare('SELECT * FROM reservations WHERE user_id = ? ORDER BY created_at DESC')
+    .all(userId) as Array<Record<string, unknown>>;
+  return rows.map((r) => toCustomerView(r));
+}
+
+export function listAllReservations(filter?: {
+  status?: string;
+  search?: string;
+  date?: string;
+  kind?: string;
+  source?: string;
+  page?: number;
+  pageSize?: number;
+}): StaffReservationView[] {
+  return listReservationsPaginated(filter ?? {}).items;
 }
 
 export function createReservationRecord(input: {
@@ -58,164 +63,67 @@ export function createReservationRecord(input: {
   kind: ReservationKind;
   name: string;
   phoneE164: string;
+  email?: string | null;
   reservationDate: string;
   arrivalTime: string;
-  arrivalTimeLabel: string;
+  arrivalTimeLabel?: string;
   guests: number;
   occasion: string;
   seating: string;
   arrangements?: string | null;
   notes?: string | null;
-}): ReservationRecord {
-  const db = getDb();
-  const id = crypto.randomUUID();
-  const referenceCode = generateReferenceCode(
-    input.kind === 'celebration' ? 'PCC' : 'PCT',
-  );
-  const now = new Date().toISOString();
-
-  db.prepare(`
-    INSERT INTO reservations (
-      id, reference_code, user_id, kind, name, phone_e164,
-      reservation_date, arrival_time, arrival_time_label, guests,
-      occasion, seating, arrangements, notes, status, admin_note,
-      created_at, updated_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', NULL, ?, ?)
-  `).run(
-    id,
-    referenceCode,
-    input.userId,
-    input.kind,
-    input.name,
-    input.phoneE164,
-    input.reservationDate,
-    input.arrivalTime,
-    input.arrivalTimeLabel,
-    input.guests,
-    input.occasion,
-    input.seating,
-    input.arrangements?.trim() || null,
-    input.notes?.trim() || null,
-    now,
-    now,
-  );
-
-  return getReservationById(id)!;
-}
-
-export function getReservationById(id: string): ReservationRecord | null {
-  const db = getDb();
-  const row = db
-    .prepare('SELECT * FROM reservations WHERE id = ?')
-    .get(id) as Record<string, unknown> | undefined;
-  return row ? mapReservationRow(row) : null;
-}
-
-export function listReservationsForUser(userId: string): ReservationRecord[] {
-  const db = getDb();
-  const rows = db
-    .prepare(`
-      SELECT * FROM reservations
-      WHERE user_id = ?
-      ORDER BY created_at DESC
-    `)
-    .all(userId) as Array<Record<string, unknown>>;
-  return rows.map(mapReservationRow);
+}): CustomerReservationView {
+  return createReservationAtomically({
+    userId: input.userId,
+    actorRole: input.userId ? 'customer' : 'guest',
+    kind: input.kind,
+    sourceChannel: 'online',
+    name: input.name,
+    phoneE164: input.phoneE164,
+    email: input.email ?? null,
+    date: input.reservationDate,
+    time: input.arrivalTime,
+    guests: input.guests,
+    occasion: input.occasion,
+    seating: input.seating,
+    arrangements: input.arrangements,
+    notes: input.notes,
+  }).reservation;
 }
 
 export function cancelReservationForUser(
   id: string,
   userId: string,
-): { ok: true; record: ReservationRecord } | { ok: false; reason: 'not_found' | 'cannot_cancel' } {
-  const db = getDb();
-  const existing = db
-    .prepare('SELECT * FROM reservations WHERE id = ? AND user_id = ?')
-    .get(id, userId) as Record<string, unknown> | undefined;
-
-  if (!existing) {
+): { ok: true; record: CustomerReservationView } | { ok: false; reason: 'not_found' | 'cannot_cancel' } {
+  const existing = getReservationByIdForCustomer(id);
+  if (!existing || existing.userId !== userId) {
     return { ok: false, reason: 'not_found' };
   }
-
-  const currentStatus = String(existing.status) as ReservationStatus;
-  if (currentStatus !== 'pending' && currentStatus !== 'confirmed') {
+  try {
+    const updated = transitionReservationStatus({
+      reservationId: id,
+      targetStatus: 'cancelled',
+      actorUserId: userId,
+      actorRole: 'customer',
+      enforceCutoff: true,
+    });
+    return { ok: true, record: getReservationByIdForCustomer(updated.id)! };
+  } catch {
     return { ok: false, reason: 'cannot_cancel' };
   }
-
-  const now = new Date().toISOString();
-  db.prepare(`
-    UPDATE reservations
-    SET status = 'cancelled', updated_at = ?
-    WHERE id = ? AND user_id = ?
-  `).run(now, id, userId);
-
-  return { ok: true, record: getReservationById(id)! };
-}
-
-export function listAllReservations(filter?: {
-  status?: string;
-  search?: string;
-}): ReservationRecord[] {
-  const db = getDb();
-  const clauses: string[] = [];
-  const params: Array<string> = [];
-
-  if (
-    filter?.status &&
-    filter.status !== 'all' &&
-    RESERVATION_STATUSES.includes(filter.status as ReservationStatus)
-  ) {
-    clauses.push('status = ?');
-    params.push(filter.status);
-  }
-
-  if (filter?.search && filter.search.trim()) {
-    const q = `%${filter.search.trim().toLowerCase()}%`;
-    clauses.push(
-      '(LOWER(name) LIKE ? OR LOWER(reference_code) LIKE ? OR LOWER(phone_e164) LIKE ? OR LOWER(occasion) LIKE ?)',
-    );
-    params.push(q, q, q, q);
-  }
-
-  const where = clauses.length > 0 ? `WHERE ${clauses.join(' AND ')}` : '';
-  const rows = db
-    .prepare(`SELECT * FROM reservations ${where} ORDER BY created_at DESC LIMIT 250`)
-    .all(...params) as Array<Record<string, unknown>>;
-  return rows.map(mapReservationRow);
-}
-
-export function adminUpdateReservation(
-  id: string,
-  update: { status: ReservationStatus; adminNote?: string | null },
-): ReservationRecord | null {
-  const db = getDb();
-  const existing = getReservationById(id);
-  if (!existing) return null;
-
-  const now = new Date().toISOString();
-  db.prepare(`
-    UPDATE reservations
-    SET status = ?, admin_note = ?, updated_at = ?
-    WHERE id = ?
-  `).run(
-    update.status,
-    update.adminNote !== undefined
-      ? update.adminNote?.trim().slice(0, 400) || null
-      : existing.adminNote,
-    now,
-    id,
-  );
-  return getReservationById(id);
 }
 
 export function getAdminOverviewStats(todayIST: string): {
   pendingReservations: number;
   todayReservations: number;
   upcomingGuests: number;
+  activeTables: number;
   totalMenuItems: number;
   approvedMenuItems: number;
   totalGalleryPhotos: number;
   publishedFaqs: number;
   activeUsers: number;
+  failedNotifications: number;
 } {
   const db = getDb();
   const num = (sql: string, ...args: string[]) => {
@@ -235,10 +143,18 @@ export function getAdminOverviewStats(todayIST: string): {
       "SELECT COALESCE(SUM(guests), 0) AS val FROM reservations WHERE reservation_date >= ? AND status IN ('pending','confirmed')",
       todayIST,
     ),
+    activeTables: num('SELECT COUNT(*) AS val FROM dining_tables WHERE is_active = 1'),
     totalMenuItems: num('SELECT COUNT(*) AS val FROM menu_items'),
-    approvedMenuItems: num('SELECT COUNT(*) AS val FROM menu_items WHERE approved = 1'),
-    totalGalleryPhotos: num('SELECT COUNT(*) AS val FROM gallery_photos'),
+    approvedMenuItems: num(
+      'SELECT COUNT(*) AS val FROM menu_items WHERE approved = 1 AND price_inr IS NOT NULL',
+    ),
+    totalGalleryPhotos: num(
+      "SELECT COUNT(*) AS val FROM gallery_photos WHERE source_status = 'owner-approved'",
+    ),
     publishedFaqs: num('SELECT COUNT(*) AS val FROM faqs WHERE is_published = 1'),
     activeUsers: num('SELECT COUNT(*) AS val FROM users WHERE is_active = 1'),
+    failedNotifications: num(
+      "SELECT COUNT(*) AS val FROM notification_outbox WHERE status = 'failed'",
+    ),
   };
 }

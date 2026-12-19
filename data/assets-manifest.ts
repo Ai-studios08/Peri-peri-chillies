@@ -3,7 +3,7 @@ export interface AssetManifestEntry {
   publicPath: string;
   placement: string;
   source: string;
-  approvalStatus: 'illustrative-demo' | 'recreated-from-signage-photo' | 'owner-approved';
+  approvalStatus: 'draft-unapproved' | 'recreated-from-signage-photo' | 'owner-approved';
   altText: string;
   replaceBeforePublicLaunch: boolean;
 }
@@ -32,7 +32,7 @@ export const assetsManifest: AssetManifestEntry[] = [
     publicPath: '/images/hero-cafe-spread.webp',
     placement: 'Homepage hero, Gallery',
     source: 'Generated illustrative food photography following IMAGE-GENERATION-BRIEFS.md',
-    approvalStatus: 'illustrative-demo',
+    approvalStatus: 'draft-unapproved',
     altText: 'Illustrative cafe spread with grilled wrap halves, fries, red chilli dip and iced coffee',
     replaceBeforePublicLaunch: true,
   },
@@ -41,7 +41,7 @@ export const assetsManifest: AssetManifestEntry[] = [
     publicPath: '/images/menu-wrap.webp',
     placement: 'Menu Wraps card',
     source: 'Generated illustrative food photography following IMAGE-GENERATION-BRIEFS.md',
-    approvalStatus: 'illustrative-demo',
+    approvalStatus: 'draft-unapproved',
     altText: 'Illustrative grilled vegetable wrap halves with red chilli dip',
     replaceBeforePublicLaunch: true,
   },
@@ -50,7 +50,7 @@ export const assetsManifest: AssetManifestEntry[] = [
     publicPath: '/images/menu-pasta.webp',
     placement: 'Menu Pasta card, Gallery',
     source: 'Generated illustrative food photography following IMAGE-GENERATION-BRIEFS.md',
-    approvalStatus: 'illustrative-demo',
+    approvalStatus: 'draft-unapproved',
     altText: 'Illustrative creamy spiced penne pasta bowl with herbs',
     replaceBeforePublicLaunch: true,
   },
@@ -59,7 +59,7 @@ export const assetsManifest: AssetManifestEntry[] = [
     publicPath: '/images/menu-fries.webp',
     placement: 'Menu Cafe Bites card, Gallery',
     source: 'Generated illustrative food photography following IMAGE-GENERATION-BRIEFS.md',
-    approvalStatus: 'illustrative-demo',
+    approvalStatus: 'draft-unapproved',
     altText: 'Illustrative crispy peri-style loaded fries in dark ceramic bowl',
     replaceBeforePublicLaunch: true,
   },
@@ -68,7 +68,7 @@ export const assetsManifest: AssetManifestEntry[] = [
     publicPath: '/images/menu-iced-coffee.webp',
     placement: 'Menu Cold Beverages card, Gallery',
     source: 'Generated illustrative food photography following IMAGE-GENERATION-BRIEFS.md',
-    approvalStatus: 'illustrative-demo',
+    approvalStatus: 'draft-unapproved',
     altText: 'Illustrative tall glass of iced coffee with condensation',
     replaceBeforePublicLaunch: true,
   },
@@ -77,7 +77,7 @@ export const assetsManifest: AssetManifestEntry[] = [
     publicPath: '/images/menu-cappuccino.webp',
     placement: 'Menu Coffee card, About, Gallery',
     source: 'Generated illustrative food photography following IMAGE-GENERATION-BRIEFS.md',
-    approvalStatus: 'illustrative-demo',
+    approvalStatus: 'draft-unapproved',
     altText: 'Illustrative hot cappuccino in terracotta ceramic cup',
     replaceBeforePublicLaunch: true,
   },
@@ -86,7 +86,7 @@ export const assetsManifest: AssetManifestEntry[] = [
     publicPath: '/images/menu-paneer.webp',
     placement: 'Menu Starters card, Gallery',
     source: 'Generated illustrative food photography following IMAGE-GENERATION-BRIEFS.md',
-    approvalStatus: 'illustrative-demo',
+    approvalStatus: 'draft-unapproved',
     altText: 'Illustrative grilled paneer tikka platter with charred peppers',
     replaceBeforePublicLaunch: true,
   },
@@ -95,7 +95,7 @@ export const assetsManifest: AssetManifestEntry[] = [
     publicPath: '/images/menu-sandwich.webp',
     placement: 'Menu Sandwiches card, Gallery',
     source: 'Generated illustrative food photography following IMAGE-GENERATION-BRIEFS.md',
-    approvalStatus: 'illustrative-demo',
+    approvalStatus: 'draft-unapproved',
     altText: 'Illustrative toasted grilled cafe club sandwich on wooden board',
     replaceBeforePublicLaunch: true,
   },
@@ -104,7 +104,7 @@ export const assetsManifest: AssetManifestEntry[] = [
     publicPath: '/images/lifestyle-hangout.webp',
     placement: 'Homepage Vibe preview, About, Reservation sidebar, Gallery',
     source: 'Generated illustrative lifestyle scene following IMAGE-GENERATION-BRIEFS.md',
-    approvalStatus: 'illustrative-demo',
+    approvalStatus: 'draft-unapproved',
     altText: 'Illustrative scene of young adults conversing over coffee at an outdoor cafe table',
     replaceBeforePublicLaunch: true,
   },
@@ -113,7 +113,7 @@ export const assetsManifest: AssetManifestEntry[] = [
     publicPath: '/images/celebration-table.webp',
     placement: 'Celebrations page, Homepage Social Occasions, Gallery',
     source: 'Generated illustrative lifestyle scene following IMAGE-GENERATION-BRIEFS.md',
-    approvalStatus: 'illustrative-demo',
+    approvalStatus: 'draft-unapproved',
     altText: 'Illustrative sunlit cafe table with shared wraps, fries, pasta and coffees',
     replaceBeforePublicLaunch: true,
   },

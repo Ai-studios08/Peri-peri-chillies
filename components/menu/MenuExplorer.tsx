@@ -5,14 +5,12 @@ import Image from 'next/image';
 import Link from 'next/link';
 import { FileText, Search, UtensilsCrossed, X } from 'lucide-react';
 import { businessConfig } from '@/config/business';
-import {
-  MENU_CATEGORIES,
-  MenuCategory,
-  MenuItem,
-} from '@/data/menu';
+import type { MenuCategory } from '@/data/menu';
+import { MENU_CATEGORIES } from '@/data/menu';
+import type { AdminMenuItem } from '@/lib/repositories/content';
 
 interface MenuExplorerProps {
-  items: MenuItem[];
+  items: AdminMenuItem[];
   phoneDisplay?: string;
 }
 
@@ -50,8 +48,16 @@ export function MenuExplorer({
           Full dine-in menu coming soon
         </h2>
         <p className="mx-auto mt-2 max-w-md text-sm text-muted">
-          Please call {phoneDisplay} or visit us at Food Park Ashiyana for today&apos;s freshly prepared selection and prices.
+          Our published dine-in menu is being updated with confirmed prices. Please call {phoneDisplay} or book a table to check today&apos;s selection.
         </p>
+        <div className="mt-5 flex flex-wrap justify-center gap-3">
+          <Link
+            href="/reservation"
+            className="inline-flex min-h-[44px] items-center rounded-xl bg-chilli px-5 py-2 text-sm font-bold text-warm-white"
+          >
+            Book a Table
+          </Link>
+        </div>
       </div>
     );
   }
@@ -177,11 +183,6 @@ export function MenuExplorer({
                   sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 25vw"
                   className="object-cover transition duration-500 group-hover:scale-[1.03]"
                 />
-                {!item.approved && (
-                  <span className="absolute top-2.5 left-2.5 rounded-md bg-charcoal/85 px-2.5 py-1 text-[11px] font-medium text-warm-white backdrop-blur-xs">
-                    Illustrative Demo
-                  </span>
-                )}
               </div>
 
               <div className="flex flex-1 flex-col p-4">
@@ -220,6 +221,12 @@ export function MenuExplorer({
                 <p className="mt-1.5 flex-1 text-sm leading-relaxed text-muted">
                   {item.description}
                 </p>
+
+                {item.allergenNotes && (
+                  <p className="mt-1 text-xs text-coffee">
+                    Allergens: {item.allergenNotes}
+                  </p>
+                )}
 
                 <div className="mt-4 flex items-center justify-between border-t border-border/70 pt-3">
                   {item.priceINR !== null ? (

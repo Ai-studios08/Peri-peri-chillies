@@ -5,7 +5,7 @@ import { requireAdminPageSession } from '@/lib/auth/page-guard';
 export const dynamic = 'force-dynamic';
 
 export default async function AdminAuditLogsPage() {
-  const session = await requireAdminPageSession('/admin/audit-logs');
+  const session = await requireAdminPageSession('/admin/audit-logs', 'audit:read');
   if (!session) {
     return null;
   }

@@ -7,13 +7,16 @@
 /.next/
 /out/
 
-# Local runtime database & dev mailbox (contains local PII / test hashes)
+# Local runtime database, media originals, backups & dev mailbox (contains local PII / test hashes)
 /.data/
 *.sqlite
 *.sqlite-shm
 *.sqlite-wal
 *.db
 *.db-journal
+
+# Private client proposal artifacts (archived outside public repository)
+/proposal/
 
 # Environment files (never commit secrets)
 .env

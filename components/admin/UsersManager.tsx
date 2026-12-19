@@ -135,7 +135,6 @@ export function UsersManager({
           <tbody>
             {filtered.map((user) => {
               const isSelf = user.id === currentAdminId;
-              const nextRole: AccountRole = user.role === 'admin' ? 'customer' : 'admin';
               return (
                 <tr key={user.id}>
                   <th scope="row">
@@ -178,25 +177,29 @@ export function UsersManager({
                     </span>
                   </td>
                   <td data-label="Controls">
-                    <div className="flex flex-wrap gap-2">
-                      <button
-                        type="button"
+                    <div className="flex flex-wrap items-center gap-2">
+                      <select
+                        aria-label={`Set role for ${user.email}`}
                         disabled={isSelf}
-                        onClick={() =>
+                        value={user.role}
+                        onChange={(e) => {
+                          const selectedRole = e.target.value as AccountRole;
+                          if (selectedRole === user.role) return;
                           setPending({
                             user,
-                            role: nextRole,
-                            title: `Change role to ${nextRole}?`,
-                            description: `This updates ${user.email} from ${user.role} to ${nextRole} and immediately revokes all active sessions for this user.`,
-                            confirmLabel: `Set as ${nextRole}`,
-                            danger: nextRole === 'customer',
-                          })
-                        }
-                        className="inline-flex min-h-[38px] items-center gap-1 rounded-lg border border-border bg-cream px-2.5 py-1.5 text-xs font-semibold text-charcoal hover:border-chilli hover:text-chilli disabled:cursor-not-allowed disabled:opacity-45"
+                            role: selectedRole,
+                            title: `Change role to ${selectedRole}?`,
+                            description: `This updates ${user.email} from ${user.role} to ${selectedRole} and immediately revokes all active sessions for this user.`,
+                            confirmLabel: `Set as ${selectedRole}`,
+                            danger: selectedRole === 'customer',
+                          });
+                        }}
+                        className="min-h-[38px] rounded-lg border border-border bg-cream px-2.5 py-1.5 text-xs font-semibold text-charcoal disabled:cursor-not-allowed disabled:opacity-45"
                       >
-                        <Shield className="h-3.5 w-3.5" aria-hidden="true" />
-                        <span>Make {nextRole}</span>
-                      </button>
+                        <option value="customer">customer</option>
+                        <option value="staff">staff</option>
+                        <option value="admin">admin</option>
+                      </select>
 
                       <button
                         type="button"

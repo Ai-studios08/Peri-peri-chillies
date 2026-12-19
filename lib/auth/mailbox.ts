@@ -1,5 +1,4 @@
-import fs from 'node:fs';
-import path from 'node:path';
+import { sendEmail } from '@/lib/notifications/mailer';
 
 export interface LocalEmailRecord {
   to: string;
@@ -9,21 +8,22 @@ export interface LocalEmailRecord {
 }
 
 /**
- * Local-only capture mailbox for password reset emails.
- * Never logs tokens to stdout/stderr and never returns reset tokens in HTTP responses.
+ * Dispatches password-reset email via the configured SMTP provider, or the
+ * non-production local capture mailbox when LOCAL_MAILBOX_ENABLED=true.
+ * Never returns reset tokens in HTTP responses or logs them to stdout.
  */
-export function writeLocalResetEmail(record: LocalEmailRecord): boolean {
-  if (process.env.LOCAL_MAILBOX_ENABLED !== 'true') {
-    return false;
-  }
-  const configured = process.env.LOCAL_MAILBOX_PATH || '.data/dev-mailbox.jsonl';
-  const filePath = path.isAbsolute(configured)
-    ? configured
-    : path.resolve(process.cwd(), configured);
-  fs.mkdirSync(path.dirname(filePath), { recursive: true });
-  fs.appendFileSync(filePath, `${JSON.stringify(record)}\n`, {
-    encoding: 'utf8',
-    mode: 0o600,
+export async function sendPasswordResetEmail(record: LocalEmailRecord): Promise<boolean> {
+  const result = await sendEmail({
+    to: record.to,
+    subject: record.subject,
+    text: [
+      'A password reset was requested for your Perii Chillies account.',
+      '',
+      'Open the single-use link below within 30 minutes to choose a new password:',
+      record.resetUrl,
+      '',
+      'If you did not request this reset, you can safely ignore this email.',
+    ].join('\n'),
   });
-  return true;
+  return result.ok;
 }

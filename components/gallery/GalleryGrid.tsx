@@ -3,14 +3,12 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Image from 'next/image';
 import { ChevronLeft, ChevronRight, Expand, X } from 'lucide-react';
-import {
-  GALLERY_CATEGORIES,
-  GalleryCategory,
-  GalleryPhoto,
-} from '@/data/gallery';
+import type { GalleryCategory } from '@/data/gallery';
+import { GALLERY_CATEGORIES } from '@/data/gallery';
+import type { AdminGalleryPhoto } from '@/lib/repositories/content';
 
 interface GalleryGridProps {
-  photos: GalleryPhoto[];
+  photos: Array<Pick<AdminGalleryPhoto, 'id' | 'src' | 'alt' | 'caption' | 'category' | 'width' | 'height' | 'sourceStatus'>>;
 }
 
 export function GalleryGrid({ photos }: GalleryGridProps) {
@@ -185,9 +183,7 @@ export function GalleryGrid({ photos }: GalleryGridProps) {
                   />
                 </div>
                 <span className="absolute top-2.5 left-2.5 rounded-md bg-charcoal/80 px-2 py-0.5 text-[10px] font-medium text-warm-white sm:text-[11px]">
-                  {photo.sourceStatus === 'owner-approved'
-                    ? photo.category
-                    : 'Illustrative Demo'}
+                  {photo.category}
                 </span>
                 <span className="absolute right-2.5 bottom-2.5 inline-flex h-8 w-8 items-center justify-center rounded-full bg-charcoal/75 text-warm-white opacity-90 transition group-hover:bg-chilli">
                   <Expand className="h-3.5 w-3.5" aria-hidden="true" />
@@ -234,10 +230,7 @@ export function GalleryGrid({ photos }: GalleryGridProps) {
                   {activePhoto.caption}
                 </h2>
                 <p className="text-xs text-cream/70">
-                  {activeIndex !== null ? `${activeIndex + 1} of ${visiblePhotos.length}` : ''} ·{' '}
-                  {activePhoto.sourceStatus === 'owner-approved'
-                    ? 'Official cafe photo'
-                    : 'Illustrative demo visual (awaiting owner photos)'}
+                  {activeIndex !== null ? `${activeIndex + 1} of ${visiblePhotos.length}` : ''} · {activePhoto.category}
                 </p>
               </div>
               <button

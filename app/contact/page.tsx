@@ -36,8 +36,11 @@ const weeklyHours = [
 
 export default function ContactPage() {
   const settings = getCafeSettings();
-  const contactFaqs = listFaqs({ publishedOnly: true });
-  const whatsappUrl = buildGeneralWhatsAppEnquiryUrl();
+  const contactFaqs = listFaqs(true);
+  const whatsappUrl = buildGeneralWhatsAppEnquiryUrl({
+    whatsappNumber: settings.whatsappNumber,
+    whatsappConfirmed: settings.whatsappConfirmed,
+  });
   const displayPhone = settings.phoneDisplay || businessConfig.phoneDisplay;
   const telHref = `tel:${settings.phoneE164 || businessConfig.phoneE164}`;
 
@@ -111,7 +114,7 @@ export default function ContactPage() {
               </a>
 
               <a
-                href={`tel:${businessConfig.phoneE164}`}
+                href={telHref}
                 className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-border bg-cream px-4 py-2.5 text-sm font-semibold text-charcoal hover:bg-cream-deep"
               >
                 <Phone className="h-4 w-4 text-chilli" aria-hidden="true" />
@@ -123,7 +126,7 @@ export default function ContactPage() {
                 className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-charcoal px-4 py-2.5 text-sm font-semibold text-warm-white hover:bg-coffee"
               >
                 <CalendarCheck className="h-4 w-4" aria-hidden="true" />
-                <span>Book a Table</span>
+                <span>Book online</span>
               </Link>
 
               {whatsappUrl && (
@@ -134,7 +137,7 @@ export default function ContactPage() {
                   className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-whatsapp px-4 py-2.5 text-sm font-semibold text-warm-white hover:bg-whatsapp-dark"
                 >
                   <MessageCircle className="h-4 w-4" aria-hidden="true" />
-                  <span>WhatsApp Enquiry</span>
+                  <span>Book via WhatsApp</span>
                 </a>
               )}
             </div>

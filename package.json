@@ -10,14 +10,19 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "db:migrate": "node db/migrate.mjs",
+    "db:bootstrap": "node db/seed.mjs",
     "db:seed": "node db/seed.mjs",
+    "db:backup": "node scripts/backup-db.mjs",
+    "db:restore": "node scripts/restore-db.mjs",
+    "outbox:process": "node scripts/process-outbox.mjs",
     "admin:provision": "node scripts/provision-admin.mjs"
   },
   "dependencies": {
     "lucide-react": "^0.511.0",
     "next": "^15.3.2",
     "react": "^19.0.0",
-    "react-dom": "^19.0.0"
+    "react-dom": "^19.0.0",
+    "sharp": "^0.34.1"
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4.1.6",
@@ -26,7 +31,6 @@
     "@types/react-dom": "^19.1.2",
     "eslint": "^9.26.0",
     "eslint-config-next": "^15.3.2",
-    "sharp": "^0.34.1",
     "tailwindcss": "^4.1.6",
     "typescript": "^5.8.3",
     "vitest": "^3.1.3"

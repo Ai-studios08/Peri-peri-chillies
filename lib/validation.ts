@@ -53,14 +53,34 @@ export function normalizeIndianPhone(rawDigits: string): string | null {
   return `+91${local10}`;
 }
 
-export function parseGuestCount(raw: string | number): number | null {
+export function normalizeEmailOptional(raw: string | undefined | null): {
+  ok: true;
+  email: string | null;
+} | {
+  ok: false;
+  error: string;
+} {
+  const trimmed = (raw ?? '').trim().toLowerCase();
+  if (!trimmed) return { ok: true, email: null };
+  if (trimmed.length > 160 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed)) {
+    return { ok: false, error: 'Please enter a valid email address or leave it blank.' };
+  }
+  return { ok: true, email: trimmed };
+}
+
+export function parseGuestCount(
+  raw: string | number,
+  options?: { min?: number; max?: number },
+): number | null {
+  const min = options?.min ?? 1;
+  const max = options?.max ?? 100;
   if (typeof raw === 'number') {
-    return Number.isSafeInteger(raw) && raw >= 1 && raw <= 100 ? raw : null;
+    return Number.isSafeInteger(raw) && raw >= min && raw <= max ? raw : null;
   }
   const trimmed = raw.trim();
   if (!/^\d+$/.test(trimmed)) return null;
   const parsed = Number.parseInt(trimmed, 10);
-  return Number.isSafeInteger(parsed) && parsed >= 1 && parsed <= 100
+  return Number.isSafeInteger(parsed) && parsed >= min && parsed <= max
     ? parsed
     : null;
 }
@@ -68,6 +88,7 @@ export function parseGuestCount(raw: string | number): number | null {
 export interface ReservationFormInput {
   name: string;
   phoneDigits: string;
+  email?: string;
   date: string;
   time: string;
   guests: number | string;
@@ -79,6 +100,7 @@ export interface ReservationFormInput {
 export interface ValidationErrors {
   name?: string;
   phoneDigits?: string;
+  email?: string;
   date?: string;
   time?: string;
   guests?: string;
@@ -87,6 +109,7 @@ export interface ValidationErrors {
 export interface ValidatedReservation {
   name: string;
   phoneE164: string;
+  email: string | null;
   date: string;
   time: string;
   timeLabel: string;
@@ -99,13 +122,20 @@ export interface ValidatedReservation {
 export function validateReservationInput(
   input: ReservationFormInput,
   now: Date = new Date(),
-  schedule?: { opens?: string; lastArrival?: string; intervalMinutes?: number },
+  schedule?: {
+    opens?: string;
+    lastArrival?: string;
+    intervalMinutes?: number;
+    minNoticeMinutes?: number;
+    maxGuests?: number;
+    skipSlotCheck?: boolean;
+  },
 ): { valid: true; data: ValidatedReservation } | { valid: false; errors: ValidationErrors } {
   const errors: ValidationErrors = {};
 
   const trimmedName = input.name.trim();
-  if (trimmedName.length < 2) {
-    errors.name = 'Please enter your full name (at least 2 characters).';
+  if (trimmedName.length < 2 || trimmedName.length > 80) {
+    errors.name = 'Please enter your full name (2–80 characters).';
   }
 
   const phoneE164 = normalizeIndianPhone(input.phoneDigits);
@@ -114,30 +144,52 @@ export function validateReservationInput(
       'Enter a valid 10-digit Indian mobile number starting with 6–9.';
   }
 
+  const emailCheck = normalizeEmailOptional(input.email);
+  if (!emailCheck.ok) {
+    errors.email = emailCheck.error;
+  }
+
   if (!isValidDateFormat(input.date) || isPastKolkataDate(input.date, now)) {
     errors.date = 'Please select today or an upcoming date.';
   }
 
-  const slots = isValidDateFormat(input.date)
-    ? generateArrivalTimeSlots({
-        selectedDateStr: input.date,
-        opens: schedule?.opens,
-        lastArrival: schedule?.lastArrival,
-        intervalMinutes: schedule?.intervalMinutes,
-        now,
-      })
-    : [];
-  const selectedSlot = slots.find((s) => s.value === input.time && !s.disabled);
-  if (!selectedSlot) {
-    errors.time = 'Please choose an upcoming arrival time within cafe hours.';
+  let selectedTime = input.time;
+  let selectedLabel = input.time;
+
+  if (!schedule?.skipSlotCheck) {
+    const slots = isValidDateFormat(input.date)
+      ? generateArrivalTimeSlots({
+          selectedDateStr: input.date,
+          opens: schedule?.opens,
+          lastArrival: schedule?.lastArrival,
+          intervalMinutes: schedule?.intervalMinutes,
+          minNoticeMinutes: schedule?.minNoticeMinutes,
+          now,
+        })
+      : [];
+    const selectedSlot = slots.find((s) => s.value === input.time && !s.disabled);
+    if (!selectedSlot) {
+      errors.time = 'Please choose an upcoming arrival time within cafe hours.';
+    } else {
+      selectedTime = selectedSlot.value;
+      selectedLabel = selectedSlot.label;
+    }
+  } else if (!/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(input.time)) {
+    errors.time = 'Please choose a valid time (HH:mm).';
   }
 
-  const parsedGuests = parseGuestCount(input.guests);
+  const maxGuests = schedule?.maxGuests ?? 100;
+  const parsedGuests = parseGuestCount(input.guests, { min: 1, max: maxGuests });
   if (parsedGuests === null) {
-    errors.guests = 'Enter a whole number of guests (1 to 100).';
+    errors.guests = `Enter a whole number of guests (1 to ${maxGuests}).`;
   }
 
-  if (Object.keys(errors).length > 0 || !phoneE164 || !selectedSlot || parsedGuests === null) {
+  if (
+    Object.keys(errors).length > 0 ||
+    !phoneE164 ||
+    !emailCheck.ok ||
+    parsedGuests === null
+  ) {
     return { valid: false, errors };
   }
 
@@ -154,13 +206,14 @@ export function validateReservationInput(
     data: {
       name: trimmedName,
       phoneE164,
+      email: emailCheck.email,
       date: input.date,
-      time: selectedSlot.value,
-      timeLabel: selectedSlot.label,
+      time: selectedTime,
+      timeLabel: selectedLabel,
       guests: parsedGuests,
       occasion,
       seating,
-      notes: input.notes?.trim() ?? '',
+      notes: (input.notes ?? '').trim().slice(0, 500),
     },
   };
 }

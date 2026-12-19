@@ -1,8 +1,13 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useState } from 'react';
 import {
+  AlertCircle,
+  CalendarPlus,
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
+  History,
   Loader2,
   MessageSquare,
   Phone,
@@ -10,131 +15,375 @@ import {
 } from 'lucide-react';
 import { AdminModal } from '@/components/admin/AdminModal';
 import { StatusPill } from '@/components/admin/StatusPill';
-import { formatDateForDisplay } from '@/lib/date-time';
 import {
+  ALLOWED_STATUS_TRANSITIONS,
+  RESERVATION_SOURCES,
   RESERVATION_STATUSES,
+  SOURCE_LABELS,
+  type ReservationSource,
   type ReservationStatus,
 } from '@/lib/constants';
-import type { ReservationRecord } from '@/lib/repositories/reservations';
+import { formatDateForDisplay, getTodayKolkataDateString } from '@/lib/date-time';
+import type { DiningTableRecord } from '@/lib/booking/inventory';
+import type {
+  ReservationEventRecord,
+  StaffReservationView,
+} from '@/lib/booking/service';
 
 interface ReservationsManagerProps {
-  initialItems: ReservationRecord[];
+  initialItems: StaffReservationView[];
+  initialTotal: number;
+  initialDate: string;
+  tables: DiningTableRecord[];
+  pendingConsumesInventory: boolean;
 }
 
 export function ReservationsManager({
   initialItems,
+  initialTotal,
+  initialDate,
+  tables,
+  pendingConsumesInventory,
 }: ReservationsManagerProps) {
-  const [items, setItems] = useState<ReservationRecord[]>(initialItems);
+  const [items, setItems] = useState<StaffReservationView[]>(initialItems);
+  const [total, setTotal] = useState(initialTotal);
+  const [page, setPage] = useState(1);
+  const pageSize = 25;
+
+  const [dateFilter, setDateFilter] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | ReservationStatus>('all');
+  const [kindFilter, setKindFilter] = useState<'all' | 'reservation' | 'celebration'>('all');
+  const [sourceFilter, setSourceFilter] = useState<'all' | ReservationSource>('all');
   const [search, setSearch] = useState('');
-  const [editing, setEditing] = useState<ReservationRecord | null>(null);
-  const [editStatus, setEditStatus] = useState<ReservationStatus>('pending');
-  const [editNote, setEditNote] = useState('');
-  const [saving, setSaving] = useState(false);
-  const [modalError, setModalError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
   const [feedback, setFeedback] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
 
-  const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return items.filter((item) => {
-      const matchStatus = statusFilter === 'all' || item.status === statusFilter;
-      const matchSearch =
-        !q ||
-        item.name.toLowerCase().includes(q) ||
-        item.referenceCode.toLowerCase().includes(q) ||
-        item.phoneE164.toLowerCase().includes(q) ||
-        item.occasion.toLowerCase().includes(q);
-      return matchStatus && matchSearch;
-    });
-  }, [items, statusFilter, search]);
+  const [editing, setEditing] = useState<StaffReservationView | null>(null);
+  const [events, setEvents] = useState<ReservationEventRecord[]>([]);
+  const [editStatus, setEditStatus] = useState<ReservationStatus>('pending');
+  const [editAdminNote, setEditAdminNote] = useState('');
+  const [editInternalNote, setEditInternalNote] = useState('');
+  const [editTableIds, setEditTableIds] = useState<string[]>([]);
+  const [reschedDate, setReschedDate] = useState('');
+  const [reschedTime, setReschedTime] = useState('');
+  const [reschedGuests, setReschedGuests] = useState('');
+  const [modalError, setModalError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
 
-  const openEditor = (item: ReservationRecord) => {
+  const [manualOpen, setManualOpen] = useState(false);
+  const [manualForm, setManualForm] = useState({
+    kind: 'reservation',
+    sourceChannel: 'phone',
+    name: '',
+    phoneDigits: '',
+    email: '',
+    date: initialDate || getTodayKolkataDateString(),
+    time: '19:00',
+    guests: '2',
+    occasion: 'Casual Visit',
+    seating: 'No Preference',
+    arrangements: '',
+    notes: '',
+    internalNote: '',
+    confirmImmediately: true,
+    preferredTableIds: [] as string[],
+  });
+
+  const loadDiary = useCallback(
+    async (opts?: {
+      page?: number;
+      date?: string;
+      status?: string;
+      kind?: string;
+      source?: string;
+      search?: string;
+    }) => {
+      setLoading(true);
+      setFeedback(null);
+      try {
+        const nextPage = opts?.page ?? page;
+        const sp = new URLSearchParams({
+          page: String(nextPage),
+          pageSize: String(pageSize),
+        });
+        const d = opts?.date ?? dateFilter;
+        const st = opts?.status ?? statusFilter;
+        const k = opts?.kind ?? kindFilter;
+        const so = opts?.source ?? sourceFilter;
+        const q = opts?.search ?? search;
+        if (d) sp.set('date', d);
+        if (st && st !== 'all') sp.set('status', st);
+        if (k && k !== 'all') sp.set('kind', k);
+        if (so && so !== 'all') sp.set('source', so);
+        if (q.trim()) sp.set('search', q.trim());
+
+        const res = await fetch(`/api/admin/reservations?${sp.toString()}`, { cache: 'no-store' });
+        const payload = (await res.json()) as {
+          error?: string;
+          items?: StaffReservationView[];
+          total?: number;
+          page?: number;
+        };
+        if (!res.ok || !payload.items) {
+          setFeedback({ kind: 'err', text: payload.error || 'Could not load diary.' });
+          return;
+        }
+        setItems(payload.items);
+        setTotal(payload.total ?? payload.items.length);
+        setPage(payload.page ?? nextPage);
+      } catch {
+        setFeedback({ kind: 'err', text: 'Network error while loading booking diary.' });
+      } finally {
+        setLoading(false);
+      }
+    },
+    [page, dateFilter, statusFilter, kindFilter, sourceFilter, search],
+  );
+
+  const openEditor = async (item: StaffReservationView) => {
     setEditing(item);
     setEditStatus(item.status);
-    setEditNote(item.adminNote ?? '');
+    setEditAdminNote(item.adminNote ?? '');
+    setEditInternalNote(item.internalNote ?? '');
+    setEditTableIds(item.assignedTableIds ?? []);
+    setReschedDate(item.reservationDate);
+    setReschedTime(item.arrivalTime);
+    setReschedGuests(String(item.guests));
     setModalError(null);
-    setFeedback(null);
+    setEvents([]);
+
+    try {
+      const res = await fetch(`/api/admin/reservations/${item.id}`, { cache: 'no-store' });
+      const data = (await res.json()) as { events?: ReservationEventRecord[] };
+      if (res.ok && data.events) setEvents(data.events);
+    } catch {
+      // Keep editor usable even if event history fails to load
+    }
   };
 
-  const handleSave = async (e: React.FormEvent<HTMLFormElement>) => {
+  const handleSaveUpdate = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (!editing) return;
     setSaving(true);
     setModalError(null);
-    setFeedback(null);
     try {
       const res = await fetch(`/api/admin/reservations/${editing.id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ status: editStatus, adminNote: editNote }),
+        body: JSON.stringify({
+          status: editStatus,
+          version: editing.version,
+          adminNote: editAdminNote,
+          internalNote: editInternalNote,
+          preferredTableIds: editTableIds.length > 0 ? editTableIds : undefined,
+        }),
       });
       const payload = (await res.json()) as {
         error?: string;
-        reservation?: ReservationRecord;
+        reservation?: StaffReservationView;
+        events?: ReservationEventRecord[];
       };
       if (!res.ok || !payload.reservation) {
-        setModalError(payload.error || 'Could not update request.');
+        setModalError(payload.error || 'Could not update booking.');
         return;
       }
-      setItems((prev) =>
-        prev.map((row) =>
-          row.id === payload.reservation!.id ? payload.reservation! : row,
-        ),
-      );
       setEditing(null);
       setFeedback({
         kind: 'ok',
         text: `Updated ${payload.reservation.referenceCode} to ${payload.reservation.status}.`,
       });
+      await loadDiary();
     } catch {
-      setModalError('Network error while updating request.');
+      setModalError('Network error while saving update.');
     } finally {
       setSaving(false);
     }
   };
 
+  const handleReschedule = async () => {
+    if (!editing) return;
+    setSaving(true);
+    setModalError(null);
+    try {
+      const res = await fetch(`/api/admin/reservations/${editing.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          newDate: reschedDate,
+          newTime: reschedTime,
+          newGuests: Number.parseInt(reschedGuests, 10) || editing.guests,
+          version: editing.version,
+          preferredTableIds: editTableIds.length > 0 ? editTableIds : undefined,
+        }),
+      });
+      const payload = (await res.json()) as {
+        error?: string;
+        reservation?: StaffReservationView;
+      };
+      if (!res.ok || !payload.reservation) {
+        setModalError(payload.error || 'Could not reschedule. Original booking unchanged.');
+        return;
+      }
+      setEditing(null);
+      setFeedback({
+        kind: 'ok',
+        text: `Rescheduled ${payload.reservation.referenceCode} to ${formatDateForDisplay(payload.reservation.reservationDate)} at ${payload.reservation.arrivalTimeLabel} IST.`,
+      });
+      await loadDiary();
+    } catch {
+      setModalError('Network error while rescheduling.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleManualCreate = async (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    setSaving(true);
+    setModalError(null);
+    try {
+      const res = await fetch('/api/admin/reservations', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          ...manualForm,
+          guests: Number.parseInt(manualForm.guests, 10) || 2,
+        }),
+      });
+      const payload = (await res.json()) as {
+        error?: string;
+        reservation?: StaffReservationView;
+      };
+      if (!res.ok || !payload.reservation) {
+        setModalError(payload.error || 'Could not create entry.');
+        return;
+      }
+      setManualOpen(false);
+      setFeedback({
+        kind: 'ok',
+        text: `Saved ${payload.reservation.referenceCode} (${payload.reservation.sourceChannel}, ${payload.reservation.status}).`,
+      });
+      await loadDiary({ page: 1 });
+    } catch {
+      setModalError('Network error while saving entry.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const totalPages = Math.max(1, Math.ceil(total / pageSize));
+  const tableLabelMap = new Map(tables.map((t) => [t.id, `${t.code} (${t.maxCapacity})`]));
+
+  const nextStatusChoices = editing
+    ? Array.from(new Set<ReservationStatus>([editing.status, ...ALLOWED_STATUS_TRANSITIONS[editing.status]]))
+    : [];
+
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-coffee/20 bg-cream/60 px-4 py-3 text-xs text-charcoal">
+        <span>
+          <strong>Inventory policy:</strong>{' '}
+          {pendingConsumesInventory
+            ? 'Pending requests hold tables.'
+            : 'Pending requests do NOT consume physical table inventory until confirmed.'}
+        </span>
+        <button
+          type="button"
+          onClick={() => {
+            setModalError(null);
+            setManualOpen(true);
+          }}
+          className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg bg-chilli px-3.5 py-1.5 text-xs font-bold text-warm-white hover:bg-chilli-dark"
+        >
+          <CalendarPlus className="h-4 w-4" aria-hidden="true" />
+          <span>Add phone / chat / walk-in</span>
+        </button>
+      </div>
+
       {/* Filters */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div className="relative w-full sm:max-w-sm">
-          <label htmlFor="admin-res-search" className="sr-only">
-            Search reservations by guest name, reference code, phone or occasion
-          </label>
-          <Search
-            className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-muted"
-            aria-hidden="true"
-          />
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          loadDiary({ page: 1 });
+        }}
+        className="grid gap-2.5 rounded-2xl border border-border bg-warm-white p-4 sm:grid-cols-2 lg:grid-cols-6"
+      >
+        <div className="relative lg:col-span-2">
+          <label htmlFor="diary-search" className="sr-only">Lookup reference, guest name, phone</label>
+          <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-muted" aria-hidden="true" />
           <input
-            id="admin-res-search"
+            id="diary-search"
             type="search"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search name, ref, phone or occasion"
-            className="min-h-[44px] w-full rounded-xl border border-border bg-warm-white py-2 pr-3 pl-10 text-sm text-charcoal focus:border-chilli focus:outline-none"
+            placeholder="Lookup ref, name, or phone..."
+            className="min-h-[42px] w-full rounded-xl border border-border bg-cream/30 pr-3 pl-9 text-sm text-charcoal"
           />
         </div>
-
-        <div className="no-scrollbar flex gap-2 overflow-x-auto pb-1">
-          {(['all', ...RESERVATION_STATUSES] as const).map((status) => {
-            const active = statusFilter === status;
-            return (
-              <button
-                key={status}
-                type="button"
-                onClick={() => setStatusFilter(status)}
-                className={`min-h-[40px] shrink-0 rounded-full border px-3.5 py-1.5 text-xs font-bold capitalize transition ${
-                  active
-                    ? 'border-chilli bg-chilli text-warm-white'
-                    : 'border-border bg-warm-white text-charcoal hover:border-chilli/40'
-                }`}
-              >
-                {status}
-              </button>
-            );
-          })}
+        <input
+          type="date"
+          aria-label="Filter by IST service date"
+          value={dateFilter}
+          onChange={(e) => {
+            setDateFilter(e.target.value);
+            loadDiary({ date: e.target.value, page: 1 });
+          }}
+          className="min-h-[42px] rounded-xl border border-border bg-cream/30 px-3 text-sm text-charcoal"
+        />
+        <select
+          aria-label="Filter by status"
+          value={statusFilter}
+          onChange={(e) => {
+            const v = e.target.value as 'all' | ReservationStatus;
+            setStatusFilter(v);
+            loadDiary({ status: v, page: 1 });
+          }}
+          className="min-h-[42px] rounded-xl border border-border bg-cream/30 px-2.5 text-sm capitalize text-charcoal"
+        >
+          <option value="all">All statuses</option>
+          {RESERVATION_STATUSES.map((s) => (
+            <option key={s} value={s}>{s}</option>
+          ))}
+        </select>
+        <select
+          aria-label="Filter by channel"
+          value={sourceFilter}
+          onChange={(e) => {
+            const v = e.target.value as 'all' | ReservationSource;
+            setSourceFilter(v);
+            loadDiary({ source: v, page: 1 });
+          }}
+          className="min-h-[42px] rounded-xl border border-border bg-cream/30 px-2.5 text-sm text-charcoal"
+        >
+          <option value="all">All channels</option>
+          {RESERVATION_SOURCES.map((s) => (
+            <option key={s} value={s}>{SOURCE_LABELS[s]}</option>
+          ))}
+        </select>
+        <div className="flex gap-2">
+          <select
+            aria-label="Filter by kind"
+            value={kindFilter}
+            onChange={(e) => {
+              const v = e.target.value as 'all' | 'reservation' | 'celebration';
+              setKindFilter(v);
+              loadDiary({ kind: v, page: 1 });
+            }}
+            className="min-h-[42px] flex-1 rounded-xl border border-border bg-cream/30 px-2 text-sm text-charcoal"
+          >
+            <option value="all">All kinds</option>
+            <option value="reservation">Table</option>
+            <option value="celebration">Celebration</option>
+          </select>
+          <button
+            type="submit"
+            disabled={loading}
+            className="inline-flex min-h-[42px] items-center rounded-xl bg-charcoal px-3.5 text-xs font-bold text-warm-white"
+          >
+            Go
+          </button>
         </div>
-      </div>
+      </form>
 
       {feedback && (
         <p
@@ -145,80 +394,62 @@ export function ReservationsManager({
               : 'border-herb/30 bg-herb/10 text-herb'
           }`}
         >
-          {feedback.kind === 'ok' && (
-            <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
-          )}
+          {feedback.kind === 'ok' ? <CheckCircle2 className="h-4 w-4" aria-hidden="true" /> : <AlertCircle className="h-4 w-4" aria-hidden="true" />}
           <span>{feedback.text}</span>
         </p>
       )}
 
-      {/* Responsive Table / Cards */}
-      {filtered.length === 0 ? (
+      {/* Results table */}
+      {items.length === 0 ? (
         <div className="rounded-2xl border border-border bg-warm-white px-6 py-12 text-center text-sm text-muted">
-          No reservation or celebration requests match the current filters.
+          No bookings match the current filters.
         </div>
       ) : (
-        <div
-          tabIndex={0}
-          role="region"
-          aria-labelledby="res-table-caption"
-          className="admin-table-wrapper"
-        >
+        <div tabIndex={0} role="region" aria-labelledby="res-table-caption" className="admin-table-wrapper">
           <table className="admin-table">
-            <caption id="res-table-caption" className="sr-only">
-              Table reservation and celebration requests
-            </caption>
+            <caption id="res-table-caption" className="sr-only">Service diary reservations and enquiries</caption>
             <thead>
               <tr>
                 <th>Guest & Reference</th>
-                <th>Schedule</th>
-                <th>Guests / Occasion</th>
-                <th>Status</th>
-                <th>Actions</th>
+                <th>Schedule (IST)</th>
+                <th>Party & Channel</th>
+                <th>Tables & Status</th>
+                <th>Action</th>
               </tr>
             </thead>
             <tbody>
-              {filtered.map((item) => (
+              {items.map((item) => (
                 <tr key={item.id}>
                   <th scope="row">
                     <div className="font-semibold text-charcoal">{item.name}</div>
                     <div className="mt-0.5 font-mono text-xs font-normal text-coffee">
                       {item.referenceCode} · {item.kind}
                     </div>
-                    <a
-                      href={`tel:${item.phoneE164}`}
-                      className="mt-1 inline-flex items-center gap-1 text-xs font-medium text-chilli hover:underline"
-                    >
+                    <a href={`tel:${item.phoneE164}`} className="mt-1 inline-flex items-center gap-1 text-xs font-medium text-chilli hover:underline">
                       <Phone className="h-3 w-3" aria-hidden="true" />
                       <span>{item.phoneE164}</span>
                     </a>
                   </th>
                   <td data-label="Schedule">
-                    <div className="font-medium text-charcoal">
-                      {formatDateForDisplay(item.reservationDate)}
-                    </div>
-                    <div className="text-xs text-muted">{item.arrivalTimeLabel} IST</div>
+                    <div className="font-medium text-charcoal">{formatDateForDisplay(item.reservationDate)}</div>
+                    <div className="text-xs text-muted">{item.arrivalTimeLabel} IST · {item.diningDurationMin}m</div>
                   </td>
                   <td data-label="Details">
-                    <div className="font-medium text-charcoal">
-                      {item.guests} guest{item.guests === 1 ? '' : 's'} · {item.occasion}
-                    </div>
-                    <div className="text-xs text-muted">{item.seating}</div>
-                    {item.notes && (
-                      <div className="mt-1 text-xs text-charcoal/80">
-                        Note: {item.notes}
-                      </div>
-                    )}
-                    {item.arrangements && (
-                      <div className="mt-1 text-xs text-charcoal/80">
-                        Setup: {item.arrangements}
-                      </div>
+                    <div className="font-medium text-charcoal">{item.guests} guest{item.guests === 1 ? '' : 's'} · {item.occasion}</div>
+                    <div className="text-xs text-muted">{SOURCE_LABELS[item.sourceChannel]} · {item.seating}</div>
+                    {item.internalNote && (
+                      <p className="mt-1 text-xs font-medium text-coffee">Internal: {item.internalNote}</p>
                     )}
                   </td>
                   <td data-label="Status">
                     <StatusPill status={item.status} />
+                    {item.assignedTableIds.length > 0 && (
+                      <p className="mt-1 font-mono text-[11px] text-charcoal">
+                        {item.assignedTableIds.map((id) => tableLabelMap.get(id) ?? id).join(', ')}
+                      </p>
+                    )}
                     {item.adminNote && (
-                      <p className="mt-1.5 flex items-start gap-1 text-xs text-muted">
+                      <p className="mt-1 flex items-start gap-1 text-xs text-muted">
                         <MessageSquare className="mt-0.5 h-3 w-3 shrink-0" aria-hidden="true" />
                         <span>{item.adminNote}</span>
                       </p>
@@ -228,9 +459,9 @@ export function ReservationsManager({
                     <button
                       type="button"
                       onClick={() => openEditor(item)}
-                      className="inline-flex min-h-[40px] items-center rounded-lg border border-border bg-cream px-3 py-1.5 text-xs font-semibold text-charcoal hover:border-chilli hover:text-chilli"
+                      className="inline-flex min-h-[38px] items-center rounded-lg border border-border bg-cream px-3 py-1.5 text-xs font-semibold text-charcoal hover:border-chilli hover:text-chilli"
                     >
-                      Update
+                      Manage
                     </button>
                   </td>
                 </tr>
@@ -240,86 +471,206 @@ export function ReservationsManager({
         </div>
       )}
 
-      {/* Update Modal */}
+      {/* Pagination */}
+      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted">
+        <span>Showing {items.length} of {total} booking(s) · Page {page} of {totalPages}</span>
+        <div className="flex gap-2">
+          <button
+            type="button"
+            disabled={page <= 1 || loading}
+            onClick={() => loadDiary({ page: page - 1 })}
+            className="inline-flex min-h-[38px] items-center gap-1 rounded-lg border border-border bg-warm-white px-3 font-semibold text-charcoal disabled:opacity-50"
+          >
+            <ChevronLeft className="h-4 w-4" aria-hidden="true" /> Prev
+          </button>
+          <button
+            type="button"
+            disabled={page >= totalPages || loading}
+            onClick={() => loadDiary({ page: page + 1 })}
+            className="inline-flex min-h-[38px] items-center gap-1 rounded-lg border border-border bg-warm-white px-3 font-semibold text-charcoal disabled:opacity-50"
+          >
+            Next <ChevronRight className="h-4 w-4" aria-hidden="true" />
+          </button>
+        </div>
+      </div>
+
+      {/* Manage Modal */}
       <AdminModal
         open={editing !== null}
-        title={editing ? `Update ${editing.referenceCode}` : 'Update Request'}
-        subtitle={
-          editing
-            ? `${editing.name} · ${formatDateForDisplay(editing.reservationDate)} at ${editing.arrivalTimeLabel} (${editing.guests} guests)`
-            : undefined
-        }
-        maxWidthClass="max-w-[480px]"
+        title={editing ? `Manage ${editing.referenceCode}` : 'Manage Booking'}
+        subtitle={editing ? `${editing.name} · v${editing.version} · ${SOURCE_LABELS[editing.sourceChannel]}` : undefined}
+        maxWidthClass="max-w-[600px]"
         onClose={() => setEditing(null)}
       >
         {editing && (
-          <form onSubmit={handleSave} className="space-y-4">
-              {modalError && (
-                <p
-                  role="alert"
-                  className="rounded-xl border border-chilli/30 bg-chilli/5 px-3.5 py-2.5 text-sm font-medium text-chilli"
-                >
-                  {modalError}
-                </p>
-              )}
-              <div>
-                <label
-                  htmlFor="edit-res-status"
-                  className="mb-1 block text-sm font-semibold text-charcoal"
-                >
-                  Status
-                </label>
-                <select
-                  id="edit-res-status"
-                  value={editStatus}
-                  onChange={(e) => setEditStatus(e.target.value as ReservationStatus)}
-                  className="min-h-[44px] w-full rounded-xl border border-border bg-cream/35 px-3 py-2 text-sm capitalize text-charcoal focus:border-chilli focus:bg-warm-white focus:outline-none"
-                >
-                  {RESERVATION_STATUSES.map((status) => (
-                    <option key={status} value={status}>
-                      {status}
-                    </option>
-                  ))}
-                </select>
+          <div className="space-y-5">
+            {modalError && (
+              <p role="alert" className="rounded-xl border border-chilli/30 bg-chilli/5 px-3.5 py-2.5 text-sm font-medium text-chilli">
+                {modalError}
+              </p>
+            )}
+
+            <form onSubmit={handleSaveUpdate} className="space-y-3.5">
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div>
+                  <label htmlFor="m-status" className="mb-1 block text-xs font-semibold text-charcoal">Status</label>
+                  <select
+                    id="m-status"
+                    value={editStatus}
+                    onChange={(e) => setEditStatus(e.target.value as ReservationStatus)}
+                    className="min-h-[42px] w-full rounded-xl border border-border bg-cream/35 px-3 text-sm capitalize"
+                  >
+                    {nextStatusChoices.map((s) => (
+                      <option key={s} value={s}>{s}</option>
+                    ))}
+                  </select>
+                </div>
+                {tables.length > 0 && (
+                  <div>
+                    <p className="mb-1 text-xs font-semibold text-charcoal">Assign physical table(s)</p>
+                    <div className="flex flex-wrap gap-1.5">
+                      {tables.filter((t) => t.isActive).map((tbl) => {
+                        const checked = editTableIds.includes(tbl.id);
+                        return (
+                          <button
+                            key={tbl.id}
+                            type="button"
+                            onClick={() =>
+                              setEditTableIds((prev) =>
+                                prev.includes(tbl.id) ? prev.filter((x) => x !== tbl.id) : [...prev, tbl.id],
+                              )
+                            }
+                            className={`rounded-md border px-2 py-1 text-xs font-semibold ${
+                              checked ? 'border-chilli bg-chilli text-warm-white' : 'border-border bg-cream text-charcoal'
+                            }`}
+                          >
+                            {tbl.code}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
               </div>
 
               <div>
-                <label
-                  htmlFor="edit-res-note"
-                  className="mb-1 block text-sm font-semibold text-charcoal"
-                >
-                  Note visible to customer (optional)
+                <label htmlFor="m-admin-note" className="mb-1 block text-xs font-semibold text-charcoal">
+                  Customer-visible cafe note
                 </label>
                 <textarea
-                  id="edit-res-note"
-                  rows={3}
+                  id="m-admin-note"
+                  rows={2}
                   maxLength={400}
-                  value={editNote}
-                  onChange={(e) => setEditNote(e.target.value)}
-                  placeholder="e.g. Open-air table reserved near the greenery."
-                  className="w-full rounded-xl border border-border bg-cream/35 px-3 py-2 text-sm text-charcoal focus:border-chilli focus:bg-warm-white focus:outline-none"
+                  value={editAdminNote}
+                  onChange={(e) => setEditAdminNote(e.target.value)}
+                  className="w-full rounded-xl border border-border bg-cream/35 px-3 py-2 text-sm"
                 />
               </div>
 
-              <div className="flex justify-end gap-2.5 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setEditing(null)}
-                  className="inline-flex min-h-[44px] items-center rounded-xl border border-border bg-cream px-4 py-2 text-sm font-semibold text-charcoal hover:bg-cream-deep"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={saving}
-                  className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-chilli px-5 py-2 text-sm font-bold text-warm-white hover:bg-chilli-dark disabled:opacity-60"
-                >
+              <div>
+                <label htmlFor="m-internal-note" className="mb-1 block text-xs font-semibold text-coffee">
+                  Internal staff note (hidden from customers & WhatsApp)
+                </label>
+                <textarea
+                  id="m-internal-note"
+                  rows={2}
+                  maxLength={500}
+                  value={editInternalNote}
+                  onChange={(e) => setEditInternalNote(e.target.value)}
+                  className="w-full rounded-xl border border-coffee/30 bg-cream/35 px-3 py-2 text-sm"
+                />
+              </div>
+
+              <div className="flex justify-end gap-2">
+                <button type="submit" disabled={saving} className="inline-flex min-h-[42px] items-center gap-2 rounded-xl bg-chilli px-4 text-sm font-bold text-warm-white disabled:opacity-60">
                   {saving && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
-                  <span>Save Update</span>
+                  Save status & notes
                 </button>
               </div>
-          </form>
+            </form>
+
+            {(editing.status === 'pending' || editing.status === 'confirmed') && (
+              <div className="space-y-2.5 border-t border-border pt-4">
+                <p className="text-xs font-bold tracking-wide text-coffee uppercase">Atomic reschedule</p>
+                <div className="grid gap-2 sm:grid-cols-4">
+                  <input type="date" value={reschedDate} onChange={(e) => setReschedDate(e.target.value)} className="min-h-[40px] rounded-lg border border-border px-2.5 text-sm" />
+                  <input type="time" value={reschedTime} onChange={(e) => setReschedTime(e.target.value)} className="min-h-[40px] rounded-lg border border-border px-2.5 text-sm" />
+                  <input type="number" min={1} max={100} value={reschedGuests} onChange={(e) => setReschedGuests(e.target.value)} className="min-h-[40px] rounded-lg border border-border px-2.5 text-sm" />
+                  <button type="button" disabled={saving} onClick={handleReschedule} className="min-h-[40px] rounded-lg bg-charcoal px-3 text-xs font-bold text-warm-white">
+                    Move booking
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {events.length > 0 && (
+              <div className="space-y-2 border-t border-border pt-4">
+                <p className="flex items-center gap-1.5 text-xs font-bold tracking-wide text-muted uppercase">
+                  <History className="h-3.5 w-3.5" aria-hidden="true" /> Event history
+                </p>
+                <ul className="max-h-36 space-y-1.5 overflow-y-auto text-xs">
+                  {events.map((ev) => (
+                    <li key={ev.id} className="rounded-lg bg-cream/60 px-3 py-1.5">
+                      <span className="font-mono font-bold text-coffee">{ev.eventType}</span> ({ev.actorRole}) — {ev.summary}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+          </div>
         )}
+      </AdminModal>
+
+      {/* Manual Entry Modal */}
+      <AdminModal
+        open={manualOpen}
+        title="Add phone / WhatsApp / walk-in booking"
+        maxWidthClass="max-w-[560px]"
+        onClose={() => setManualOpen(false)}
+      >
+        <form onSubmit={handleManualCreate} className="space-y-3.5">
+          {modalError && (
+            <p role="alert" className="rounded-xl border border-chilli/30 bg-chilli/5 px-3.5 py-2.5 text-sm font-medium text-chilli">
+              {modalError}
+            </p>
+          )}
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div>
+              <label htmlFor="man-source" className="mb-1 block text-xs font-semibold">Channel</label>
+              <select id="man-source" value={manualForm.sourceChannel} onChange={(e) => setManualForm((f) => ({ ...f, sourceChannel: e.target.value }))} className="min-h-[42px] w-full rounded-xl border border-border px-3 text-sm">
+                <option value="phone">Phone call</option>
+                <option value="whatsapp">WhatsApp chat</option>
+                <option value="walk_in">Walk-in</option>
+                <option value="admin_manual">Staff entry</option>
+              </select>
+            </div>
+            <div>
+              <label htmlFor="man-kind" className="mb-1 block text-xs font-semibold">Kind</label>
+              <select id="man-kind" value={manualForm.kind} onChange={(e) => setManualForm((f) => ({ ...f, kind: e.target.value }))} className="min-h-[42px] w-full rounded-xl border border-border px-3 text-sm">
+                <option value="reservation">Table reservation</option>
+                <option value="celebration">Celebration enquiry</option>
+              </select>
+            </div>
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <input required placeholder="Guest name" value={manualForm.name} onChange={(e) => setManualForm((f) => ({ ...f, name: e.target.value }))} className="min-h-[42px] rounded-xl border border-border px-3 text-sm" />
+            <input required placeholder="10-digit Indian mobile" value={manualForm.phoneDigits} onChange={(e) => setManualForm((f) => ({ ...f, phoneDigits: e.target.value }))} className="min-h-[42px] rounded-xl border border-border px-3 text-sm" />
+          </div>
+          <div className="grid gap-3 sm:grid-cols-3">
+            <input type="date" required value={manualForm.date} onChange={(e) => setManualForm((f) => ({ ...f, date: e.target.value }))} className="min-h-[42px] rounded-xl border border-border px-2.5 text-sm" />
+            <input type="time" required value={manualForm.time} onChange={(e) => setManualForm((f) => ({ ...f, time: e.target.value }))} className="min-h-[42px] rounded-xl border border-border px-2.5 text-sm" />
+            <input type="number" min={1} max={100} required value={manualForm.guests} onChange={(e) => setManualForm((f) => ({ ...f, guests: e.target.value }))} className="min-h-[42px] rounded-xl border border-border px-2.5 text-sm" />
+          </div>
+          <input placeholder="Internal staff note (optional)" value={manualForm.internalNote} onChange={(e) => setManualForm((f) => ({ ...f, internalNote: e.target.value }))} className="min-h-[42px] w-full rounded-xl border border-border px-3 text-sm" />
+          <label className="inline-flex items-center gap-2 text-xs font-semibold text-charcoal">
+            <input type="checkbox" checked={manualForm.confirmImmediately} onChange={(e) => setManualForm((f) => ({ ...f, confirmImmediately: e.target.checked }))} className="h-4 w-4 accent-chilli" />
+            Confirm immediately (allocates physical table if inventory is active)
+          </label>
+          <div className="flex justify-end gap-2 pt-2">
+            <button type="button" onClick={() => setManualOpen(false)} className="min-h-[42px] rounded-xl border border-border bg-cream px-4 text-sm font-semibold">Cancel</button>
+            <button type="submit" disabled={saving} className="min-h-[42px] rounded-xl bg-chilli px-5 text-sm font-bold text-warm-white disabled:opacity-60">Save entry</button>
+          </div>
+        </form>
       </AdminModal>
     </div>
   );

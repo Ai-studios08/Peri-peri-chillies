@@ -3,11 +3,15 @@ import type { NextConfig } from 'next';
 
 const nextConfig: NextConfig = {
   outputFileTracingRoot: path.join(__dirname),
-  serverExternalPackages: ['node:sqlite'],
+  serverExternalPackages: ['node:sqlite', 'sharp'],
   images: {
     formats: ['image/avif', 'image/webp'],
   },
   async headers() {
+    const privateHeaders = [
+      { key: 'Cache-Control', value: 'private, no-store, max-age=0' },
+      { key: 'X-Robots-Tag', value: 'noindex, nofollow' },
+    ];
     return [
       {
         source: '/(.*)',
@@ -21,27 +25,20 @@ const nextConfig: NextConfig = {
           },
         ],
       },
+      { source: '/admin/:path*', headers: privateHeaders },
+      { source: '/account/:path*', headers: privateHeaders },
       {
-        source: '/admin/:path*',
+        source: '/reservations/:path*',
         headers: [
-          { key: 'Cache-Control', value: 'private, no-store, max-age=0' },
-          { key: 'X-Robots-Tag', value: 'noindex, nofollow' },
+          ...privateHeaders,
+          { key: 'Referrer-Policy', value: 'no-referrer' },
         ],
       },
-      {
-        source: '/account/:path*',
-        headers: [
-          { key: 'Cache-Control', value: 'private, no-store, max-age=0' },
-          { key: 'X-Robots-Tag', value: 'noindex, nofollow' },
-        ],
-      },
-      {
-        source: '/api/:path*',
-        headers: [
-          { key: 'Cache-Control', value: 'private, no-store, max-age=0' },
-          { key: 'X-Robots-Tag', value: 'noindex, nofollow' },
-        ],
-      },
+      { source: '/login', headers: privateHeaders },
+      { source: '/register', headers: privateHeaders },
+      { source: '/forgot-password', headers: privateHeaders },
+      { source: '/reset-password', headers: privateHeaders },
+      { source: '/api/:path*', headers: privateHeaders },
     ];
   },
 };

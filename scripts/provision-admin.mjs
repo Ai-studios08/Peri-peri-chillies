@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { openDatabase, runMigrations } from '../db/migrate.mjs';
+import { loadLocalEnv, openDatabase, runMigrations } from '../db/migrate.mjs';
 
 const SCRYPT_N = 16384;
 const SCRYPT_R = 8;
@@ -17,9 +17,11 @@ function hashPassword(password) {
 }
 
 function main() {
+  loadLocalEnv();
   const email = (process.env.ADMIN_EMAIL || '').trim().toLowerCase();
   const password = process.env.ADMIN_PASSWORD || '';
   const name = (process.env.ADMIN_NAME || 'Cafe Admin').trim();
+  const role = (process.env.ADMIN_ROLE || 'admin').trim().toLowerCase();
 
   if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
     console.error('Error: Set a valid ADMIN_EMAIL environment variable.');
@@ -31,6 +33,10 @@ function main() {
   }
   if (name.length < 2) {
     console.error('Error: ADMIN_NAME must be at least 2 characters.');
+    process.exit(1);
+  }
+  if (role !== 'admin' && role !== 'staff') {
+    console.error('Error: ADMIN_ROLE must be admin or staff.');
     process.exit(1);
   }
 
@@ -53,19 +59,18 @@ function main() {
         action = 'admin.provision.update';
         db.prepare(`
           UPDATE users
-          SET name = ?, password_hash = ?, role = 'admin', is_active = 1,
+          SET name = ?, password_hash = ?, role = ?, is_active = 1,
               session_version = session_version + 1, updated_at = ?
           WHERE id = ?
-        `).run(name, passwordHash, now, userId);
-        // Revoke any old sessions so updated credentials/role apply immediately
+        `).run(name, passwordHash, role, now, userId);
         db.prepare('DELETE FROM sessions WHERE user_id = ?').run(userId);
       } else {
         userId = crypto.randomUUID();
         action = 'admin.provision.create';
         db.prepare(`
           INSERT INTO users (id, email, name, phone_e164, password_hash, role, is_active, session_version, created_at, updated_at)
-          VALUES (?, ?, ?, NULL, ?, 'admin', 1, 1, ?, ?)
-        `).run(userId, email, name, passwordHash, now, now);
+          VALUES (?, ?, ?, NULL, ?, ?, 1, 1, ?, ?)
+        `).run(userId, email, name, passwordHash, role, now, now);
       }
 
       db.prepare(`
@@ -75,12 +80,12 @@ function main() {
         crypto.randomUUID(),
         action,
         userId,
-        `Provisioned active admin account for ${email} via CLI`,
+        `Provisioned active ${role} account via CLI`,
         now,
       );
 
       db.exec('COMMIT;');
-      console.log(`Admin account ready (${action}) for ${email} in ${dbPath}`);
+      console.log(`Account ready (${action}, role=${role}) in ${dbPath}`);
     } catch (error) {
       db.exec('ROLLBACK;');
       throw error;

@@ -6,7 +6,7 @@ import { listAllUsers } from '@/lib/repositories/users';
 export const dynamic = 'force-dynamic';
 
 export default async function AdminUsersPage() {
-  const session = await requireAdminPageSession('/admin/users');
+  const session = await requireAdminPageSession('/admin/users', 'users:manage');
   if (!session) {
     return null;
   }

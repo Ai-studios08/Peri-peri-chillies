@@ -6,7 +6,7 @@ import { listFaqs } from '@/lib/repositories/content';
 export const dynamic = 'force-dynamic';
 
 export default async function AdminFaqsPage() {
-  const session = await requireAdminPageSession('/admin/faqs');
+  const session = await requireAdminPageSession('/admin/faqs', 'faq:manage');
   if (!session) {
     return null;
   }

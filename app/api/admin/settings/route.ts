@@ -37,7 +37,7 @@ export async function PATCH(req: NextRequest) {
     action: 'admin.settings.update',
     entityType: 'cafe_settings',
     entityId: '1',
-    summary: `Updated cafe settings (demoMode=${updated.demoMode}, menuApproved=${updated.menuApproved}, whatsappConfirmed=${updated.whatsappConfirmed})`,
+    summary: `Updated cafe settings (menuApproved=${updated.menuApproved}, whatsappConfirmed=${updated.whatsappConfirmed}, inventoryEnabled=${updated.inventoryEnabled}, publicLaunch=${updated.publicLaunchApproved})`,
   });
 
   return NextResponse.json({ settings: updated });
