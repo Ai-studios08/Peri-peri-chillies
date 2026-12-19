@@ -61,14 +61,15 @@ export function getSafeUserById(id: string): SafeUserRecord | null {
   return row ? mapSafeUser(row) : null;
 }
 
-export function listAllUsers(): SafeUserRecord[] {
-  const db = getDb();
-  const rows = db
-    .prepare(
-      'SELECT id, email, name, phone_e164, role, is_active, created_at, updated_at FROM users ORDER BY created_at DESC',
-    )
-    .all() as Array<Record<string, unknown>>;
-  return rows.map(mapSafeUser);
+export function listUserPage(page = 1, search = '') {
+  const current = Math.min(100000, Math.max(1, Math.floor(page) || 1));
+  const query = search.trim().toLowerCase().slice(0, 160);
+  const rows = getDb().prepare(`
+    SELECT id, email, name, phone_e164, role, is_active, created_at, updated_at
+    FROM users WHERE ?='' OR instr(lower(name), ?) OR instr(lower(email), ?) OR instr(role, ?)
+    ORDER BY created_at DESC, id LIMIT 51 OFFSET ?
+  `).all(query, query, query, query, (current - 1) * 50);
+  return { items: rows.slice(0, 50).map(mapSafeUser), page: current, hasMore: rows.length > 50 };
 }
 
 /**

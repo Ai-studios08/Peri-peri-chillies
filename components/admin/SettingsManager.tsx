@@ -1,285 +1,195 @@
 'use client';
 
 import React, { useState } from 'react';
-import { CheckCircle2, Loader2, Save } from 'lucide-react';
-import type { CafeSettingsRecord } from '@/lib/repositories/content';
+import { CheckCircle2, Loader2 } from 'lucide-react';
+import { DAY_NAMES_SHORT } from '@/lib/constants';
+import type {
+  BookingPolicyRecord,
+  ServiceHourRecord,
+} from '@/lib/booking/inventory';
+import type {
+  CafeSettingsRecord,
+  SiteContentMap,
+} from '@/lib/repositories/content';
 
 export function SettingsManager({
   initialSettings,
+  initialPolicy,
+  initialHours,
+  initialContent,
 }: {
   initialSettings: CafeSettingsRecord;
+  initialPolicy: BookingPolicyRecord;
+  initialHours: ServiceHourRecord[];
+  initialContent: SiteContentMap;
 }) {
-  const [form, setForm] = useState(initialSettings);
+  const [settings, setSettings] = useState(initialSettings);
+  const [policy, setPolicy] = useState(initialPolicy);
+  const [hours, setHours] = useState(initialHours);
+  const [content, setContent] = useState(initialContent);
   const [saving, setSaving] = useState(false);
-  const [feedback, setFeedback] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
+  const [msg, setMsg] = useState<string | null>(null);
+  const [err, setErr] = useState<string | null>(null);
 
-  const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
+  const saveAll = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     setSaving(true);
-    setFeedback(null);
+    setMsg(null);
+    setErr(null);
     try {
-      const res = await fetch('/api/admin/settings', {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          hoursOpens: form.hoursOpens,
-          hoursCloses: form.hoursCloses,
-          hoursDisplay: form.hoursDisplay,
-          lastArrival: form.lastArrival,
-          intervalMinutes: Number(form.intervalMinutes),
-          phoneDisplay: form.phoneDisplay,
-          phoneE164: form.phoneE164,
-          whatsappNumber: form.whatsappNumber,
-          whatsappConfirmed: form.whatsappConfirmed,
-          allowDemoWhatsappPreview: form.allowDemoWhatsappPreview,
-          tagline: form.tagline,
-          secondaryTagline: form.secondaryTagline,
-          menuApproved: form.menuApproved,
-          venuePhotosApproved: form.venuePhotosApproved,
-          officialLogoApproved: form.officialLogoApproved,
-          demoMode: form.demoMode,
+      const [sRes, pRes, cRes] = await Promise.all([
+        fetch('/api/admin/settings', {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(settings),
         }),
-      });
-      const payload = (await res.json()) as {
-        error?: string;
-        settings?: CafeSettingsRecord;
-      };
-      if (!res.ok || !payload.settings) {
-        setFeedback({ kind: 'err', text: payload.error || 'Could not save settings.' });
-        return;
-      }
-      setForm(payload.settings);
-      setFeedback({
-        kind: 'ok',
-        text: 'Cafe settings saved. Changes are live across customer pages.',
-      });
-    } catch {
-      setFeedback({ kind: 'err', text: 'Network error while saving settings.' });
+        fetch('/api/admin/policies', {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ serviceHours: hours, policy }),
+        }),
+        fetch('/api/admin/content', {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(content),
+        }),
+      ]);
+      const sData = await sRes.json();
+      const pData = await pRes.json();
+      const cData = await cRes.json();
+      if (!sRes.ok) throw new Error(sData.error || 'Could not save cafe settings.');
+      if (!pRes.ok) throw new Error(pData.error || 'Could not save schedule/policy.');
+      if (!cRes.ok) throw new Error(cData.error || 'Could not save homepage copy.');
+      setSettings(sData.settings);
+      setPolicy(pData.policy);
+      setHours(pData.serviceHours);
+      setContent(cData.content);
+      setMsg(`Saved settings, policy v${pData.policy.version}, weekly hours, and site copy.`);
+    } catch (error) {
+      setErr(error instanceof Error ? error.message : 'Save failed.');
     } finally {
       setSaving(false);
     }
   };
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-6">
-      <section className="space-y-4 rounded-2xl border border-border bg-warm-white p-6">
-        <h2 className="font-display text-lg font-bold text-charcoal">
-          Hours & Reservation Slots
-        </h2>
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          <div>
-            <label htmlFor="s-opens" className="mb-1 block text-xs font-semibold text-charcoal">
-              Opens (HH:mm)
-            </label>
-            <input
-              id="s-opens"
-              type="text"
-              pattern="(?:[01]\d|2[0-3]):[0-5]\d"
-              required
-              value={form.hoursOpens}
-              onChange={(e) => setForm((s) => ({ ...s, hoursOpens: e.target.value }))}
-              className="min-h-[42px] w-full rounded-xl border border-border bg-cream/35 px-3 font-mono text-sm text-charcoal"
-            />
-          </div>
-          <div>
-            <label htmlFor="s-closes" className="mb-1 block text-xs font-semibold text-charcoal">
-              Closes (HH:mm)
-            </label>
-            <input
-              id="s-closes"
-              type="text"
-              pattern="(?:[01]\d|2[0-3]):[0-5]\d"
-              required
-              value={form.hoursCloses}
-              onChange={(e) => setForm((s) => ({ ...s, hoursCloses: e.target.value }))}
-              className="min-h-[42px] w-full rounded-xl border border-border bg-cream/35 px-3 font-mono text-sm text-charcoal"
-            />
-          </div>
-          <div>
-            <label htmlFor="s-last" className="mb-1 block text-xs font-semibold text-charcoal">
-              Last Arrival Slot
-            </label>
-            <input
-              id="s-last"
-              type="text"
-              pattern="(?:[01]\d|2[0-3]):[0-5]\d"
-              required
-              value={form.lastArrival}
-              onChange={(e) => setForm((s) => ({ ...s, lastArrival: e.target.value }))}
-              className="min-h-[42px] w-full rounded-xl border border-border bg-cream/35 px-3 font-mono text-sm text-charcoal"
-            />
-          </div>
-          <div>
-            <label htmlFor="s-int" className="mb-1 block text-xs font-semibold text-charcoal">
-              Slot Interval
-            </label>
-            <select
-              id="s-int"
-              value={form.intervalMinutes}
-              onChange={(e) => setForm((s) => ({ ...s, intervalMinutes: Number(e.target.value) }))}
-              className="min-h-[42px] w-full rounded-xl border border-border bg-cream/35 px-3 text-sm text-charcoal"
-            >
-              <option value={15}>15 minutes</option>
-              <option value={30}>30 minutes</option>
-              <option value={60}>60 minutes</option>
-            </select>
-          </div>
-        </div>
-        <div>
-          <label htmlFor="s-hours-disp" className="mb-1 block text-xs font-semibold text-charcoal">
-            Hours Display Text
-          </label>
-          <input
-            id="s-hours-disp"
-            type="text"
-            required
-            value={form.hoursDisplay}
-            onChange={(e) => setForm((s) => ({ ...s, hoursDisplay: e.target.value }))}
-            className="min-h-[42px] w-full rounded-xl border border-border bg-cream/35 px-3 text-sm text-charcoal"
-          />
-        </div>
-      </section>
-
-      <section className="space-y-4 rounded-2xl border border-border bg-warm-white p-6">
-        <h2 className="font-display text-lg font-bold text-charcoal">
-          Contact & Brand Copy
-        </h2>
-        <div className="grid gap-4 sm:grid-cols-3">
-          <div>
-            <label htmlFor="s-phone-disp" className="mb-1 block text-xs font-semibold text-charcoal">
-              Display Phone
-            </label>
-            <input
-              id="s-phone-disp"
-              type="text"
-              required
-              value={form.phoneDisplay}
-              onChange={(e) => setForm((s) => ({ ...s, phoneDisplay: e.target.value }))}
-              className="min-h-[42px] w-full rounded-xl border border-border bg-cream/35 px-3 text-sm text-charcoal"
-            />
-          </div>
-          <div>
-            <label htmlFor="s-phone-e164" className="mb-1 block text-xs font-semibold text-charcoal">
-              Phone (E.164)
-            </label>
-            <input
-              id="s-phone-e164"
-              type="text"
-              required
-              value={form.phoneE164}
-              onChange={(e) => setForm((s) => ({ ...s, phoneE164: e.target.value }))}
-              className="min-h-[42px] w-full rounded-xl border border-border bg-cream/35 px-3 font-mono text-sm text-charcoal"
-            />
-          </div>
-          <div>
-            <label htmlFor="s-wa" className="mb-1 block text-xs font-semibold text-charcoal">
-              WhatsApp Number (91...)
-            </label>
-            <input
-              id="s-wa"
-              type="text"
-              required
-              value={form.whatsappNumber}
-              onChange={(e) => setForm((s) => ({ ...s, whatsappNumber: e.target.value }))}
-              className="min-h-[42px] w-full rounded-xl border border-border bg-cream/35 px-3 font-mono text-sm text-charcoal"
-            />
-          </div>
-        </div>
-        <div className="grid gap-4 sm:grid-cols-2">
-          <div>
-            <label htmlFor="s-tag1" className="mb-1 block text-xs font-semibold text-charcoal">
-              Primary Tagline
-            </label>
-            <input
-              id="s-tag1"
-              type="text"
-              required
-              value={form.tagline}
-              onChange={(e) => setForm((s) => ({ ...s, tagline: e.target.value }))}
-              className="min-h-[42px] w-full rounded-xl border border-border bg-cream/35 px-3 text-sm text-charcoal"
-            />
-          </div>
-          <div>
-            <label htmlFor="s-tag2" className="mb-1 block text-xs font-semibold text-charcoal">
-              Secondary Tagline
-            </label>
-            <input
-              id="s-tag2"
-              type="text"
-              required
-              value={form.secondaryTagline}
-              onChange={(e) => setForm((s) => ({ ...s, secondaryTagline: e.target.value }))}
-              className="min-h-[42px] w-full rounded-xl border border-border bg-cream/35 px-3 text-sm text-charcoal"
-            />
-          </div>
-        </div>
-      </section>
-
-      <section className="space-y-3 rounded-2xl border border-border bg-warm-white p-6">
-        <h2 className="font-display text-lg font-bold text-charcoal">
-          Owner Approval & Demo Flags
-        </h2>
-        <p className="text-xs text-muted">
-          Secrets, credentials, and canonical production domain remain controlled solely by server configuration/env.
+    <form onSubmit={saveAll} className="space-y-6">
+      {err && <p role="alert" className="rounded-xl border border-chilli/30 bg-chilli/5 px-4 py-3 text-sm text-chilli">{err}</p>}
+      {msg && (
+        <p role="status" className="flex items-center gap-2 rounded-xl border border-herb/30 bg-herb/10 px-4 py-3 text-sm text-herb">
+          <CheckCircle2 className="h-4 w-4" aria-hidden="true" /> {msg}
         </p>
-        <div className="grid gap-3 pt-1 sm:grid-cols-2">
-          {[
-            { key: 'demoMode', label: 'Demo mode active (shows demo notes & draft menu items)' },
-            { key: 'menuApproved', label: 'Official menu approved (shows only approved menu items)' },
-            { key: 'venuePhotosApproved', label: 'Official venue photos approved' },
-            { key: 'officialLogoApproved', label: 'Official logo approved' },
-            { key: 'whatsappConfirmed', label: 'WhatsApp number confirmed by owner' },
-            { key: 'allowDemoWhatsappPreview', label: 'Allow WhatsApp preview links in demo mode' },
-          ].map((flag) => (
-            <label
-              key={flag.key}
-              className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-border bg-cream/35 p-3 text-sm font-medium text-charcoal"
-            >
+      )}
+
+      {/* Cafe identity & channels */}
+      <section className="space-y-4 rounded-2xl border border-border bg-warm-white p-6">
+        <h2 className="font-display text-xl font-bold text-charcoal">Contact, WhatsApp & Publication Flags</h2>
+        <div className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-3">
+          <input value={settings.phoneDisplay} onChange={(e) => setSettings((s) => ({ ...s, phoneDisplay: e.target.value }))} placeholder="Display phone" className="min-h-[42px] rounded-xl border border-border px-3 text-sm" />
+          <input value={settings.phoneE164} onChange={(e) => setSettings((s) => ({ ...s, phoneE164: e.target.value }))} placeholder="+918935093569" className="min-h-[42px] rounded-xl border border-border px-3 text-sm" />
+          <input value={settings.whatsappNumber ?? ''} onChange={(e) => setSettings((s) => ({ ...s, whatsappNumber: e.target.value || null }))} placeholder="WhatsApp 91XXXXXXXXXX" className="min-h-[42px] rounded-xl border border-border px-3 text-sm" />
+          <input value={settings.hoursDisplay} onChange={(e) => setSettings((s) => ({ ...s, hoursDisplay: e.target.value }))} placeholder="Hours label" className="min-h-[42px] rounded-xl border border-border px-3 text-sm sm:col-span-2" />
+          <input value={settings.menuPdfUrl ?? ''} onChange={(e) => setSettings((s) => ({ ...s, menuPdfUrl: e.target.value || null }))} placeholder="/menu.pdf (optional)" className="min-h-[42px] rounded-xl border border-border px-3 text-sm" />
+        </div>
+        <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3 text-sm">
+          {([
+            ['whatsappConfirmed', 'WhatsApp number confirmed by owner'],
+            ['inventoryEnabled', 'Enable live physical table inventory'],
+            ['menuApproved', 'Menu approved by owner'],
+            ['venuePhotosApproved', 'Venue photos approved'],
+            ['officialLogoApproved', 'Official logo approved'],
+            ['publicLaunchApproved', 'Public launch approved (enables SEO indexing if domain set)'],
+          ] as const).map(([key, label]) => (
+            <label key={key} className="flex items-center gap-2 rounded-xl border border-border bg-cream/40 px-3 py-2.5">
               <input
                 type="checkbox"
-                checked={Boolean(form[flag.key as keyof CafeSettingsRecord])}
-                onChange={(e) =>
-                  setForm((s) => ({
-                    ...s,
-                    [flag.key]: e.target.checked,
-                  }))
-                }
-                className="mt-0.5 h-4 w-4 accent-chilli"
+                checked={Boolean(settings[key])}
+                onChange={(e) => setSettings((s) => ({ ...s, [key]: e.target.checked }))}
+                className="h-4 w-4 accent-chilli"
               />
-              <span>{flag.label}</span>
+              <span>{label}</span>
             </label>
           ))}
         </div>
       </section>
 
-      {feedback && (
-        <p
-          role={feedback.kind === 'err' ? 'alert' : 'status'}
-          className={`flex items-center gap-2 rounded-xl border px-4 py-3 text-sm font-medium ${
-            feedback.kind === 'err'
-              ? 'border-chilli/30 bg-chilli/5 text-chilli'
-              : 'border-herb/30 bg-herb/10 text-herb'
-          }`}
-        >
-          {feedback.kind === 'ok' && <CheckCircle2 className="h-4 w-4" aria-hidden="true" />}
-          <span>{feedback.text}</span>
-        </p>
-      )}
+      {/* Booking Policy (creates new version row on save) */}
+      <section className="space-y-4 rounded-2xl border border-border bg-warm-white p-6">
+        <h2 className="font-display text-xl font-bold text-charcoal">Booking Policy (current v{policy.version})</h2>
+        <div className="grid gap-3 sm:grid-cols-4">
+          <label className="text-xs font-semibold">Interval (min)
+            <select value={policy.slotIntervalMin} onChange={(e) => setPolicy((p) => ({ ...p, slotIntervalMin: Number(e.target.value) }))} className="mt-1 min-h-[40px] w-full rounded-lg border border-border px-2 text-sm">
+              <option value={15}>15</option><option value={30}>30</option><option value={60}>60</option>
+            </select>
+          </label>
+          <label className="text-xs font-semibold">Dining duration (min)
+            <input type="number" value={policy.diningDurationMin} onChange={(e) => setPolicy((p) => ({ ...p, diningDurationMin: Number(e.target.value) }))} className="mt-1 min-h-[40px] w-full rounded-lg border border-border px-2 text-sm" />
+          </label>
+          <label className="text-xs font-semibold">Turnover buffer (min)
+            <input type="number" value={policy.turnoverBufferMin} onChange={(e) => setPolicy((p) => ({ ...p, turnoverBufferMin: Number(e.target.value) }))} className="mt-1 min-h-[40px] w-full rounded-lg border border-border px-2 text-sm" />
+          </label>
+          <label className="text-xs font-semibold">Advance horizon (days)
+            <input type="number" value={policy.advanceHorizonDays} onChange={(e) => setPolicy((p) => ({ ...p, advanceHorizonDays: Number(e.target.value) }))} className="mt-1 min-h-[40px] w-full rounded-lg border border-border px-2 text-sm" />
+          </label>
+          <label className="text-xs font-semibold">Min notice (min)
+            <input type="number" value={policy.minNoticeMin} onChange={(e) => setPolicy((p) => ({ ...p, minNoticeMin: Number(e.target.value) }))} className="mt-1 min-h-[40px] w-full rounded-lg border border-border px-2 text-sm" />
+          </label>
+          <label className="text-xs font-semibold">Max online party
+            <input type="number" value={policy.maxOnlinePartySize} onChange={(e) => setPolicy((p) => ({ ...p, maxOnlinePartySize: Number(e.target.value) }))} className="mt-1 min-h-[40px] w-full rounded-lg border border-border px-2 text-sm" />
+          </label>
+          <label className="text-xs font-semibold">Cancel cutoff (min)
+            <input type="number" value={policy.cancellationCutoffMin} onChange={(e) => setPolicy((p) => ({ ...p, cancellationCutoffMin: Number(e.target.value) }))} className="mt-1 min-h-[40px] w-full rounded-lg border border-border px-2 text-sm" />
+          </label>
+        </div>
+        <div className="grid gap-2 sm:grid-cols-2 text-sm">
+          <label className="flex items-center gap-2"><input type="checkbox" checked={policy.allowInstantConfirmation} onChange={(e) => setPolicy((p) => ({ ...p, allowInstantConfirmation: e.target.checked }))} className="h-4 w-4 accent-chilli" /> Allow instant online table confirmation</label>
+          <label className="flex items-center gap-2"><input type="checkbox" checked={policy.allowCelebrationInstant} onChange={(e) => setPolicy((p) => ({ ...p, allowCelebrationInstant: e.target.checked }))} className="h-4 w-4 accent-chilli" /> Allow instant celebration confirmation</label>
+          <label className="flex items-center gap-2"><input type="checkbox" checked={policy.enforceBufferInClosing} onChange={(e) => setPolicy((p) => ({ ...p, enforceBufferInClosing: e.target.checked }))} className="h-4 w-4 accent-chilli" /> Include turnover buffer in closing boundary</label>
+          <label className="flex items-center gap-2"><input type="checkbox" checked={policy.pendingConsumesInventory} onChange={(e) => setPolicy((p) => ({ ...p, pendingConsumesInventory: e.target.checked }))} className="h-4 w-4 accent-chilli" /> Pending requests consume inventory</label>
+        </div>
+      </section>
 
-      <div className="flex justify-end">
-        <button
-          type="submit"
-          disabled={saving}
-          className="inline-flex min-h-[48px] items-center gap-2 rounded-xl bg-chilli px-6 py-3 text-sm font-bold text-warm-white shadow-sm hover:bg-chilli-dark disabled:opacity-60"
-        >
-          {saving ? (
-            <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-          ) : (
-            <Save className="h-4 w-4" aria-hidden="true" />
-          )}
-          <span>Save Settings</span>
-        </button>
-      </div>
+      {/* Weekly Service Hours */}
+      <section className="space-y-3 rounded-2xl border border-border bg-warm-white p-6">
+        <h2 className="font-display text-xl font-bold text-charcoal">Weekly Service Hours (IST)</h2>
+        <div className="space-y-2">
+          {hours.map((h) => (
+            <div key={h.dayOfWeek} className="grid grid-cols-2 items-center gap-2 sm:grid-cols-5 text-sm">
+              <label className="flex items-center gap-2 font-semibold">
+                <input
+                  type="checkbox"
+                  checked={h.isOpen}
+                  onChange={(e) =>
+                    setHours((prev) => prev.map((x) => (x.dayOfWeek === h.dayOfWeek ? { ...x, isOpen: e.target.checked } : x)))
+                  }
+                  className="h-4 w-4 accent-chilli"
+                />
+                {DAY_NAMES_SHORT[h.dayOfWeek]}
+              </label>
+              <input type="time" value={h.opensLocal} onChange={(e) => setHours((prev) => prev.map((x) => (x.dayOfWeek === h.dayOfWeek ? { ...x, opensLocal: e.target.value } : x)))} className="min-h-[38px] rounded-lg border border-border px-2 text-xs" />
+              <input type="time" value={h.closesLocal} onChange={(e) => setHours((prev) => prev.map((x) => (x.dayOfWeek === h.dayOfWeek ? { ...x, closesLocal: e.target.value } : x)))} className="min-h-[38px] rounded-lg border border-border px-2 text-xs" />
+              <input type="time" value={h.lastArrivalLocal} onChange={(e) => setHours((prev) => prev.map((x) => (x.dayOfWeek === h.dayOfWeek ? { ...x, lastArrivalLocal: e.target.value } : x)))} className="min-h-[38px] rounded-lg border border-border px-2 text-xs" />
+              <span className="text-xs text-muted">{h.isOpen ? 'Open' : 'Closed'}</span>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      {/* Editable Homepage Copy */}
+      <section className="space-y-3 rounded-2xl border border-border bg-warm-white p-6">
+        <h2 className="font-display text-xl font-bold text-charcoal">Editable Homepage Copy</h2>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <input value={content.hero_eyebrow} onChange={(e) => setContent((c) => ({ ...c, hero_eyebrow: e.target.value }))} placeholder="Hero eyebrow" className="min-h-[40px] rounded-lg border border-border px-3 text-sm" />
+          <input value={content.hero_headline} onChange={(e) => setContent((c) => ({ ...c, hero_headline: e.target.value }))} placeholder="Hero headline" className="min-h-[40px] rounded-lg border border-border px-3 text-sm" />
+          <textarea rows={2} value={content.hero_body} onChange={(e) => setContent((c) => ({ ...c, hero_body: e.target.value }))} className="rounded-lg border border-border px-3 py-2 text-sm sm:col-span-2" />
+          <input value={content.vibe_heading} onChange={(e) => setContent((c) => ({ ...c, vibe_heading: e.target.value }))} placeholder="Vibe heading" className="min-h-[40px] rounded-lg border border-border px-3 text-sm sm:col-span-2" />
+          <textarea rows={2} value={content.vibe_body} onChange={(e) => setContent((c) => ({ ...c, vibe_body: e.target.value }))} className="rounded-lg border border-border px-3 py-2 text-sm sm:col-span-2" />
+        </div>
+      </section>
+
+      <button type="submit" disabled={saving} className="inline-flex min-h-[46px] items-center gap-2 rounded-xl bg-chilli px-6 py-2.5 text-sm font-bold text-warm-white disabled:opacity-60">
+        {saving && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />} Save All Settings & Policies
+      </button>
     </form>
   );
 }

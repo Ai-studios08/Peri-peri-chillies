@@ -4,6 +4,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import {
+  BellRing,
   CalendarCheck,
   ExternalLink,
   HelpCircle,
@@ -13,35 +14,41 @@ import {
   LogOut,
   Menu,
   Settings,
+  Table2,
   Users,
   UtensilsCrossed,
   X,
 } from 'lucide-react';
 import { BrandLockup } from '@/components/brand/BrandLogo';
 
-const ADMIN_NAV = [
-  { href: '/admin', label: 'Overview', icon: LayoutDashboard, exact: true },
-  { href: '/admin/reservations', label: 'Reservations', icon: CalendarCheck },
-  { href: '/admin/menu', label: 'Menu Items', icon: UtensilsCrossed },
-  { href: '/admin/gallery', label: 'Gallery', icon: Images },
-  { href: '/admin/faqs', label: 'FAQs', icon: HelpCircle },
-  { href: '/admin/settings', label: 'Cafe Settings', icon: Settings },
-  { href: '/admin/users', label: 'Users & Roles', icon: Users },
-  { href: '/admin/audit-logs', label: 'Audit Log', icon: History },
+const ALL_NAV = [
+  { href: '/admin', label: 'Overview', icon: LayoutDashboard, exact: true, adminOnly: false },
+  { href: '/admin/reservations', label: 'Booking Diary', icon: CalendarCheck, adminOnly: false },
+  { href: '/admin/tables', label: 'Tables & Hours', icon: Table2, adminOnly: false },
+  { href: '/admin/menu', label: 'Menu & CSV', icon: UtensilsCrossed, adminOnly: true },
+  { href: '/admin/gallery', label: 'Gallery & Media', icon: Images, adminOnly: true },
+  { href: '/admin/faqs', label: 'FAQs', icon: HelpCircle, adminOnly: true },
+  { href: '/admin/notifications', label: 'Outbox', icon: BellRing, adminOnly: true },
+  { href: '/admin/settings', label: 'Settings & Policies', icon: Settings, adminOnly: true },
+  { href: '/admin/users', label: 'Users & Roles', icon: Users, adminOnly: true },
+  { href: '/admin/audit-logs', label: 'Audit Log', icon: History, adminOnly: true },
 ] as const;
 
 interface AdminShellProps {
   adminName: string;
   adminEmail: string;
+  role: 'customer' | 'staff' | 'admin';
   children: React.ReactNode;
 }
 
-export function AdminShell({ adminName, adminEmail, children }: AdminShellProps) {
+export function AdminShell({ adminName, adminEmail, role, children }: AdminShellProps) {
   const pathname = usePathname();
   const router = useRouter();
   const drawerRef = useRef<HTMLDialogElement>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
+
+  const navItems = role === 'admin' ? ALL_NAV : ALL_NAV.filter((i) => !i.adminOnly);
 
   const isActive = (href: string, exact?: boolean) =>
     exact ? pathname === href : pathname.startsWith(href);
@@ -85,7 +92,7 @@ export function AdminShell({ adminName, adminEmail, children }: AdminShellProps)
 
   const navContent = (onNavigate?: () => void) => (
     <nav aria-label="Admin navigation" className="space-y-1">
-      {ADMIN_NAV.map((item) => {
+      {navItems.map((item) => {
         const Icon = item.icon;
         const active = isActive(item.href, 'exact' in item ? item.exact : false);
         return (
@@ -94,7 +101,7 @@ export function AdminShell({ adminName, adminEmail, children }: AdminShellProps)
             href={item.href}
             onClick={onNavigate}
             aria-current={active ? 'page' : undefined}
-            className={`flex min-h-[44px] items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-medium transition ${
+            className={`flex min-h-[42px] items-center gap-3 rounded-xl px-3.5 py-2 text-sm font-medium transition ${
               active
                 ? 'bg-chilli font-semibold text-warm-white shadow-xs'
                 : 'text-cream/85 hover:bg-white/10 hover:text-warm-white'
@@ -110,23 +117,24 @@ export function AdminShell({ adminName, adminEmail, children }: AdminShellProps)
 
   return (
     <div className="flex min-h-dvh w-full bg-cream">
-      {/* Desktop Sidebar */}
-      <aside className="sticky top-0 hidden h-dvh w-[260px] shrink-0 flex-col justify-between bg-charcoal p-5 text-cream lg:flex">
-        <div className="space-y-6">
+      <aside className="sticky top-0 hidden h-dvh w-[260px] shrink-0 flex-col justify-between overflow-y-auto bg-charcoal p-5 text-cream lg:flex">
+        <div className="space-y-5">
           <Link href="/admin" className="inline-block rounded-lg">
             <BrandLockup variant="light-on-dark" compact />
           </Link>
           <div className="rounded-xl bg-white/5 px-3 py-2 text-xs text-cream/80">
-            <p className="font-semibold text-warm-white">Admin Console</p>
+            <p className="font-semibold text-warm-white">
+              {role === 'admin' ? 'Admin Console' : 'Booking Diary'} · {adminName}
+            </p>
             <p className="truncate">{adminEmail}</p>
           </div>
           {navContent()}
         </div>
 
-        <div className="space-y-2 border-t border-cream/15 pt-4">
+        <div className="mt-6 space-y-2 border-t border-cream/15 pt-4">
           <Link
             href="/"
-            className="flex min-h-[42px] items-center justify-center gap-2 rounded-xl border border-cream/20 px-3 py-2 text-xs font-semibold text-cream hover:bg-white/10"
+            className="flex min-h-[40px] items-center justify-center gap-2 rounded-xl border border-cream/20 px-3 py-2 text-xs font-semibold text-cream hover:bg-white/10"
           >
             <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
             <span>View Public Site</span>
@@ -135,7 +143,7 @@ export function AdminShell({ adminName, adminEmail, children }: AdminShellProps)
             type="button"
             disabled={signingOut}
             onClick={handleSignOut}
-            className="flex min-h-[42px] w-full items-center justify-center gap-2 rounded-xl bg-white/10 px-3 py-2 text-xs font-semibold text-warm-white hover:bg-chilli disabled:opacity-60"
+            className="flex min-h-[40px] w-full items-center justify-center gap-2 rounded-xl bg-white/10 px-3 py-2 text-xs font-semibold text-warm-white hover:bg-chilli disabled:opacity-60"
           >
             <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
             <span>{signingOut ? 'Signing out...' : 'Sign out'}</span>
@@ -143,9 +151,7 @@ export function AdminShell({ adminName, adminEmail, children }: AdminShellProps)
         </div>
       </aside>
 
-      {/* Main Content Area */}
       <div className="flex min-w-0 flex-1 flex-col">
-        {/* Mobile/Tablet Top Bar */}
         <header className="sticky top-0 z-30 flex items-center justify-between border-b border-border bg-charcoal px-4 py-3 text-cream lg:hidden">
           <Link href="/admin" className="rounded-md">
             <BrandLockup variant="light-on-dark" compact />
@@ -161,56 +167,47 @@ export function AdminShell({ adminName, adminEmail, children }: AdminShellProps)
           </button>
         </header>
 
-        <div className="flex-1 p-4 sm:p-6 lg:p-8">
-          <div className="mx-auto max-w-[1220px]">{children}</div>
+        <div className="mx-auto w-full max-w-[1280px] flex-1 px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
+          {children}
         </div>
       </div>
 
-      {/* Mobile Admin Navigation Drawer */}
       <dialog
         ref={drawerRef}
-        aria-label="Admin menu"
+        aria-label="Admin navigation drawer"
         className="cafe-drawer"
         onClick={(e) => {
           if (e.target === drawerRef.current) closeDrawer();
         }}
       >
-        <div className="flex h-full w-full max-w-[300px] flex-col justify-between bg-charcoal p-5 text-cream shadow-2xl">
-          <div className="space-y-5 overflow-y-auto">
-            <div className="flex items-center justify-between border-b border-cream/15 pb-4">
-              <span className="font-display text-base font-bold text-warm-white">
-                {adminName}
-              </span>
+        <div className="ml-auto flex h-full w-full max-w-[300px] flex-col justify-between overflow-y-auto bg-charcoal p-5 text-cream shadow-2xl">
+          <div className="space-y-5">
+            <div className="flex items-center justify-between">
+              <p className="font-display text-lg font-bold text-warm-white">
+                {role === 'admin' ? 'Admin Menu' : 'Staff Diary'}
+              </p>
               <button
                 type="button"
                 onClick={closeDrawer}
-                autoFocus
                 aria-label="Close admin menu"
-                className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl border border-cream/20 bg-white/10 text-warm-white"
+                className="inline-flex min-h-[40px] min-w-[40px] items-center justify-center rounded-lg border border-cream/20 text-warm-white"
               >
                 <X className="h-5 w-5" aria-hidden="true" />
               </button>
             </div>
             {navContent(closeDrawer)}
           </div>
-
-          <div className="space-y-2 border-t border-cream/15 pt-4">
-            <Link
-              href="/"
-              onClick={closeDrawer}
-              className="flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-cream/20 px-3 py-2 text-sm font-semibold text-cream hover:bg-white/10"
-            >
-              <ExternalLink className="h-4 w-4" aria-hidden="true" />
-              <span>View Public Site</span>
+          <div className="mt-6 space-y-2 border-t border-cream/15 pt-4">
+            <Link href="/" onClick={closeDrawer} className="flex min-h-[42px] items-center justify-center rounded-xl border border-cream/20 text-xs font-semibold text-cream">
+              View Public Site
             </Link>
             <button
               type="button"
               disabled={signingOut}
               onClick={handleSignOut}
-              className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-chilli px-3 py-2 text-sm font-semibold text-warm-white hover:bg-chilli-dark disabled:opacity-60"
+              className="flex min-h-[42px] w-full items-center justify-center rounded-xl bg-chilli text-xs font-semibold text-warm-white"
             >
-              <LogOut className="h-4 w-4" aria-hidden="true" />
-              <span>{signingOut ? 'Signing out...' : 'Sign out'}</span>
+              Sign out
             </button>
           </div>
         </div>

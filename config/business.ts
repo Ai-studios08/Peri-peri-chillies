@@ -1,6 +1,4 @@
 export interface BusinessConfig {
-  demoMode: boolean;
-  allowDemoWhatsappPreview: boolean;
   businessName: string;
   outlet: string;
   fullName: string;
@@ -9,8 +7,7 @@ export interface BusinessConfig {
   shortAddress: string;
   phoneDisplay: string;
   phoneE164: string;
-  phoneConfirmedByOwner: boolean;
-  whatsappNumber: string;
+  whatsappNumber: string | null;
   whatsappConfirmed: boolean;
   timezone: string;
   currency: 'INR';
@@ -24,16 +21,14 @@ export interface BusinessConfig {
   };
   booking: {
     intervalMinutes: number;
-    demoLastArrival: string;
-    lastArrivalConfirmed: boolean;
+    defaultLastArrival: string;
+    diningDurationMinutes: number;
+    turnoverBufferMinutes: number;
+    advanceHorizonDays: number;
+    minNoticeMinutes: number;
+    cancellationCutoffMinutes: number;
+    maxOnlinePartySize: number;
     liveAvailability: boolean;
-  };
-  ratingSnapshot: {
-    rating: number;
-    reviewCount: number;
-    briefDate: string;
-    source: string;
-    currentVerified: boolean;
   };
   maps: {
     latitude: number;
@@ -45,7 +40,6 @@ export interface BusinessConfig {
   instagram: {
     url: string;
     handle: string;
-    bioVerified: boolean;
     ownerConfirmed: boolean;
   };
   tagline: string;
@@ -59,8 +53,6 @@ export interface BusinessConfig {
 }
 
 export const businessConfig: BusinessConfig = {
-  demoMode: true,
-  allowDemoWhatsappPreview: true,
   businessName: 'Perii Chillies',
   outlet: 'Ashiyana',
   fullName: 'Perii Chillies – Ashiyana',
@@ -70,8 +62,7 @@ export const businessConfig: BusinessConfig = {
   shortAddress: 'Food Park Ashiyana, opposite NABARD, Sector H, LDA Colony, Lucknow',
   phoneDisplay: '+91 89350 93569',
   phoneE164: '+918935093569',
-  phoneConfirmedByOwner: false,
-  whatsappNumber: '918935093569',
+  whatsappNumber: null,
   whatsappConfirmed: false,
   timezone: 'Asia/Kolkata',
   currency: 'INR',
@@ -85,16 +76,14 @@ export const businessConfig: BusinessConfig = {
   },
   booking: {
     intervalMinutes: 30,
-    demoLastArrival: '22:30',
-    lastArrivalConfirmed: false,
+    defaultLastArrival: '21:30',
+    diningDurationMinutes: 90,
+    turnoverBufferMinutes: 15,
+    advanceHorizonDays: 30,
+    minNoticeMinutes: 30,
+    cancellationCutoffMinutes: 120,
+    maxOnlinePartySize: 8,
     liveAvailability: false,
-  },
-  ratingSnapshot: {
-    rating: 4.9,
-    reviewCount: 53,
-    briefDate: '2026-11-28',
-    source: 'uploaded project brief',
-    currentVerified: false,
   },
   maps: {
     latitude: 26.7918085,
@@ -108,7 +97,6 @@ export const businessConfig: BusinessConfig = {
   instagram: {
     url: 'https://www.instagram.com/periichilliescafe/',
     handle: '@periichilliescafe',
-    bioVerified: false,
     ownerConfirmed: false,
   },
   tagline: 'A little spice. A lot of vibe.',
@@ -128,27 +116,4 @@ export const navigationLinks = [
   { href: '/gallery', label: 'Gallery' },
   { href: '/celebrations', label: 'Celebrations' },
   { href: '/contact', label: 'Find Us' },
-] as const;
-
-export const reviewThemes = [
-  {
-    title: 'Flavorful food & good taste',
-    summary:
-      'Guests repeatedly praise the freshly prepared food and bold, comforting flavours across visits.',
-  },
-  {
-    title: 'Coffee worth lingering over',
-    summary:
-      'Reviewers highlight the coffee as a standout — ideal for quiet catch-ups and relaxed afternoon dates.',
-  },
-  {
-    title: 'Open-air Ashiyana seating',
-    summary:
-      'Visitors appreciate the breezy open-air seating inside Food Park Ashiyana, opposite NABARD.',
-  },
-  {
-    title: 'Friendly, cooperative staff',
-    summary:
-      'Patrons note the warm, attentive hospitality — including smooth hosting for casual group gatherings and kitty parties.',
-  },
 ] as const;

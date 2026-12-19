@@ -1,13 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { guardMutationRequest, isValidEmail, readJsonBody } from '@/lib/auth/api-guard';
-import { writeLocalResetEmail } from '@/lib/auth/mailbox';
+import { sendPasswordResetEmail } from '@/lib/auth/mailbox';
 import { checkRateLimit, getClientIp } from '@/lib/auth/rate-limit';
 import { recordAuditEvent } from '@/lib/audit';
 import { createPasswordResetToken } from '@/lib/repositories/users';
 import { getValidatedSiteOrigin } from '@/lib/seo';
 
 const GENERIC_MESSAGE =
-  'If an active account matches that email, a password reset link has been prepared. Check your configured email inbox (or local dev mailbox in local testing).';
+  'If an active account matches that email, a password reset link has been queued for delivery.';
 
 function resolveSafeResetBaseOrigin(req: NextRequest): string {
   const configured = getValidatedSiteOrigin();
@@ -65,9 +65,9 @@ export async function POST(req: NextRequest) {
   const issued = createPasswordResetToken(email);
   if (issued) {
     const baseOrigin = resolveSafeResetBaseOrigin(req);
-    const resetUrl = `${baseOrigin}/reset-password?token=${encodeURIComponent(issued.token)}`;
+    const resetUrl = `${baseOrigin}/reset-password#token=${encodeURIComponent(issued.token)}`;
 
-    writeLocalResetEmail({
+    await sendPasswordResetEmail({
       to: issued.email,
       subject: 'Reset your Perii Chillies account password',
       resetUrl,
@@ -84,6 +84,5 @@ export async function POST(req: NextRequest) {
     });
   }
 
-  // Always return identical 200 response with zero tokens leaked
   return NextResponse.json({ message: GENERIC_MESSAGE }, { status: 200 });
 }

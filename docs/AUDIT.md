@@ -1,8 +1,8 @@
-# Repository Audit — Perii Chillies (Ashiyana, Lucknow)
+# Historical repository audit — Perii Chillies (Ashiyana, Lucknow)
 
 **Audit date:** 2026-12-19  
 **Mode:** Baseline audit prior to Auth, RBAC, Admin & UI upgrade  
-**Workspace:** `c:\Users\anujs\OneDrive\Desktop\all-sellings\cafe` (not a git repository)
+**Workspace:** `<repository-root>` (local checkout)
 
 ## 1. Stack Summary
 

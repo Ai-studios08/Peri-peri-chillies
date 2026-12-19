@@ -2,12 +2,19 @@ import path from 'path';
 import type { NextConfig } from 'next';
 
 const nextConfig: NextConfig = {
+  // Keep production builds within the memory budget of a small host.
+  experimental: { cpus: 3 },
   outputFileTracingRoot: path.join(__dirname),
-  serverExternalPackages: ['node:sqlite'],
+  serverExternalPackages: ['node:sqlite', 'sharp'],
   images: {
+    localPatterns: [{ pathname: '/brand/**' }],
     formats: ['image/avif', 'image/webp'],
   },
   async headers() {
+    const privateHeaders = [
+      { key: 'Cache-Control', value: 'private, no-store, max-age=0' },
+      { key: 'X-Robots-Tag', value: 'noindex, nofollow' },
+    ];
     return [
       {
         source: '/(.*)',
@@ -21,27 +28,22 @@ const nextConfig: NextConfig = {
           },
         ],
       },
+      { source: '/admin/:path*', headers: privateHeaders },
+      { source: '/account/:path*', headers: privateHeaders },
       {
-        source: '/admin/:path*',
+        source: '/reservations/:path*',
         headers: [
-          { key: 'Cache-Control', value: 'private, no-store, max-age=0' },
-          { key: 'X-Robots-Tag', value: 'noindex, nofollow' },
+          ...privateHeaders,
+          { key: 'Referrer-Policy', value: 'no-referrer' },
         ],
       },
-      {
-        source: '/account/:path*',
-        headers: [
-          { key: 'Cache-Control', value: 'private, no-store, max-age=0' },
-          { key: 'X-Robots-Tag', value: 'noindex, nofollow' },
-        ],
-      },
-      {
-        source: '/api/:path*',
-        headers: [
-          { key: 'Cache-Control', value: 'private, no-store, max-age=0' },
-          { key: 'X-Robots-Tag', value: 'noindex, nofollow' },
-        ],
-      },
+      { source: '/login', headers: privateHeaders },
+      { source: '/register', headers: privateHeaders },
+      { source: '/forgot-password', headers: privateHeaders },
+      { source: '/reset-password', headers: [...privateHeaders, { key: 'Referrer-Policy', value: 'no-referrer' }] },
+      // The media handler checks approval and version before it permits caching.
+      { source: '/api/((?!media/).*)', headers: privateHeaders },
+      { source: '/api/media/:path*', headers: [{ key: 'X-Robots-Tag', value: 'noindex, nofollow' }] },
     ];
   },
 };

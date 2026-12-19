@@ -244,3 +244,14 @@ dialog.cafe-drawer::backdrop {
     transition-duration: 0.01ms !important;
   }
 }
+
+.cafe-placeholder {
+  background: url('/brand/perii-chillies-logo.svg') center / auto 58% no-repeat,
+    radial-gradient(ellipse at 50% 44%, #fffcf7 0%, #f5debd 100%);
+}
+main :is(h1,h2,h3,p,dd) { overflow-wrap: anywhere; }
+:where(input, select, textarea, button) { scroll-margin-block: 6rem; }
+@media (max-width: 767px) {
+  input, select, textarea { font-size: 16px; }
+  body:has(input:focus, textarea:focus, select:focus) nav.fixed.bottom-0 { display: none; }
+}
