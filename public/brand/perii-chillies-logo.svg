@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240" role="img" aria-labelledby="perii-logo-cream">
+  <title id="perii-logo-cream">Perii Chillies circular emblem</title>
+  <!-- Circular ring opening at bottom-left for chilli sprig -->
+  <path
+    d="M 21 106 A 100 100 0 1 1 112 219"
+    fill="none"
+    stroke="#211916"
+    stroke-width="3.8"
+    stroke-linecap="round"
+  />
+  <!-- Lower-left chilli & leaf sprig matching signage -->
+  <g fill="#B82227" stroke="#B82227" stroke-linecap="round" stroke-linejoin="round">
+    <path
+      d="M 106 218 C 72 208 42 180 28 136"
+      fill="none"
+      stroke-width="3.4"
+    />
+    <path d="M 96 214 C 85 225 70 227 59 221 C 72 212 83 210 96 214 Z" />
+    <path d="M 73 198 C 58 206 43 203 34 194 C 48 189 61 190 73 198 Z" />
+    <path d="M 52 178 C 35 181 22 172 16 160 C 31 159 43 166 52 178 Z" />
+    <path d="M 36 156 C 21 154 12 142 10 128 C 23 132 31 142 36 156 Z" />
+    <path d="M 86 205 C 83 192 88 179 98 172 C 97 186 93 197 86 205 Z" />
+    <path d="M 65 188 C 60 174 64 159 73 151 C 74 166 71 178 65 188 Z" />
+    <path d="M 45 166 C 42 152 46 138 54 130 C 55 144 52 156 45 166 Z" />
+    <path d="M 28 136 C 24 123 26 111 33 103 C 35 114 33 126 28 136 Z" />
+  </g>
+  <g fill="#211916" text-anchor="middle">
+    <text
+      x="120"
+      y="123"
+      font-family="Georgia, 'Times New Roman', serif"
+      font-size="44"
+      font-weight="700"
+      letter-spacing="1.5"
+    >PERII</text>
+    <path
+      d="M 129 122 C 138 134 157 136 173 128"
+      fill="none"
+      stroke="#211916"
+      stroke-width="2.4"
+      stroke-linecap="round"
+    />
+    <line x1="158" y1="127" x2="177" y2="127" stroke="#211916" stroke-width="2.2" stroke-linecap="round" />
+    <text
+      x="121"
+      y="163"
+      font-family="Georgia, 'Times New Roman', serif"
+      font-size="25"
+      font-weight="600"
+      letter-spacing="2.2"
+    >CHILLIES</text>
+  </g>
+</svg>

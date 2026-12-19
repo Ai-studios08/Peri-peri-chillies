@@ -1,0 +1,152 @@
+import { describe, expect, it } from 'vitest';
+import {
+  generateArrivalTimeSlots,
+  getCafeOpenStatus,
+  getTodayKolkataDateString,
+  isPastKolkataDate,
+} from '@/lib/date-time';
+import {
+  normalizeIndianPhone,
+  parseGuestCount,
+  resolveOccasionFromParam,
+  validateReservationInput,
+} from '@/lib/validation';
+import { buildWhatsAppUrl, formatReservationMessage } from '@/lib/whatsapp';
+
+describe('Asia/Kolkata date and time slots', () => {
+  it('computes today in Asia/Kolkata accurately across UTC boundaries', () => {
+    // 2026-11-28T20:00:00Z is 2026-11-29T01:30:00+05:30 in IST
+    const utcEvening = new Date('2026-11-28T20:00:00Z');
+    expect(getTodayKolkataDateString(utcEvening)).toBe('2026-11-29');
+    expect(isPastKolkataDate('2026-11-28', utcEvening)).toBe(true);
+    expect(isPastKolkataDate('2026-11-29', utcEvening)).toBe(false);
+  });
+
+  it('disables elapsed same-day arrival slots in IST', () => {
+    // 14:15 IST on 2026-11-28
+    const nowIST = new Date('2026-11-28T14:15:00+05:30');
+    const slots = generateArrivalTimeSlots({
+      selectedDateStr: '2026-11-28',
+      now: nowIST,
+    });
+
+    const slot1400 = slots.find((s) => s.value === '14:00');
+    const slot1430 = slots.find((s) => s.value === '14:30');
+    const slot2230 = slots.find((s) => s.value === '22:30');
+
+    expect(slot1400?.disabled).toBe(true);
+    expect(slot1430?.disabled).toBe(false);
+    expect(slot2230?.disabled).toBe(false);
+  });
+
+  it('computes cafe Open Now and Closed status accurately in IST', () => {
+    expect(getCafeOpenStatus(new Date('2026-11-28T08:59:00+05:30')).isOpen).toBe(false);
+    expect(getCafeOpenStatus(new Date('2026-11-28T09:00:00+05:30')).isOpen).toBe(true);
+    expect(getCafeOpenStatus(new Date('2026-11-28T22:59:00+05:30')).isOpen).toBe(true);
+    expect(getCafeOpenStatus(new Date('2026-11-28T23:00:00+05:30')).isOpen).toBe(false);
+  });
+});
+
+describe('Reservation validation and occasion params', () => {
+  it('validates Indian mobile numbers and rejects invalid ones', () => {
+    expect(normalizeIndianPhone('89350 93569')).toBe('+918935093569');
+    expect(normalizeIndianPhone('918935093569')).toBe('+918935093569');
+    expect(normalizeIndianPhone('1234567890')).toBeNull();
+    expect(normalizeIndianPhone('98765')).toBeNull();
+  });
+
+  it('validates integer guest counts', () => {
+    expect(parseGuestCount('4')).toBe(4);
+    expect(parseGuestCount(12)).toBe(12);
+    expect(parseGuestCount('0')).toBeNull();
+    expect(parseGuestCount('2.5')).toBeNull();
+    expect(parseGuestCount('-1')).toBeNull();
+  });
+
+  it('sanitizes ?occasion= query params strictly', () => {
+    expect(resolveOccasionFromParam('birthday')).toBe('Birthday');
+    expect(resolveOccasionFromParam('kitty-party')).toBe('Kitty Party');
+    expect(resolveOccasionFromParam('unknown-hack')).toBe('Casual Visit');
+    expect(resolveOccasionFromParam(['birthday'])).toBe('Casual Visit');
+  });
+
+  it('rejects past dates and elapsed slots in full form validation', () => {
+    const nowIST = new Date('2026-11-28T16:00:00+05:30');
+    const invalidPast = validateReservationInput(
+      {
+        name: 'Aarav',
+        phoneDigits: '9876543210',
+        date: '2026-11-27',
+        time: '18:00',
+        guests: '2',
+      },
+      nowIST,
+    );
+    expect(invalidPast.valid).toBe(false);
+
+    const invalidElapsedSlot = validateReservationInput(
+      {
+        name: 'Aarav',
+        phoneDigits: '9876543210',
+        date: '2026-11-28',
+        time: '15:30',
+        guests: '2',
+      },
+      nowIST,
+    );
+    expect(invalidElapsedSlot.valid).toBe(false);
+
+    const validFuture = validateReservationInput(
+      {
+        name: 'Aarav',
+        phoneDigits: '9876543210',
+        date: '2026-11-28',
+        time: '19:00',
+        guests: '4',
+        occasion: 'Birthday',
+      },
+      nowIST,
+    );
+    expect(validFuture.valid).toBe(true);
+  });
+});
+
+describe('WhatsApp message formatting and URL encoding', () => {
+  it('formats and encodes emojis, ampersands, spaces and line breaks cleanly', () => {
+    const msg = formatReservationMessage({
+      name: 'Riya & Kabir',
+      phoneE164: '+919876543210',
+      date: '2026-11-29',
+      timeLabel: '7:30 PM',
+      guests: 4,
+      occasion: 'Birthday',
+      seating: 'Open-air Seating, Subject to Availability',
+      notes: 'Corner table\nIf possible!',
+    });
+
+    expect(msg).toContain('Hello Perii Chillies! 🌶️');
+    expect(msg).toContain('Name: Riya & Kabir');
+    expect(msg).toContain('Number of Guests: 4');
+    expect(msg).toContain('Corner table\nIf possible!');
+
+    const url = buildWhatsAppUrl(msg, {
+      whatsappNumber: '918935093569',
+      demoMode: false,
+      whatsappConfirmed: true,
+      allowDemoPreview: false,
+    });
+    expect(url).toContain('https://wa.me/918935093569?text=');
+    expect(url).toContain(encodeURIComponent('Riya & Kabir'));
+    expect(url).toContain('%0A');
+  });
+
+  it('refuses live URL when demoMode is true and allowDemoPreview is false', () => {
+    const url = buildWhatsAppUrl('Hello', {
+      whatsappNumber: '918935093569',
+      demoMode: true,
+      whatsappConfirmed: false,
+      allowDemoPreview: false,
+    });
+    expect(url).toBeNull();
+  });
+});

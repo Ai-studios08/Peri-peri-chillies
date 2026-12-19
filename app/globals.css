@@ -1,0 +1,246 @@
+@import "tailwindcss";
+
+:root {
+  --chilli: #b82227;
+  --chilli-dark: #94191e;
+  --paprika: #ef692c;
+  --cream: #fff3e2;
+  --cream-deep: #f8e6ce;
+  --charcoal: #211916;
+  --herb: #47603d;
+  --coffee: #6b4433;
+  --white: #fffcf7;
+  --whatsapp: #1d6c40;
+  --whatsapp-dark: #155330;
+  --muted: #62544b;
+  --border: #ddc8b5;
+
+  --gutter: clamp(18px, 4vw, 48px);
+  --section-space: clamp(48px, 6.5vw, 88px);
+  --max-width: 1240px;
+  --radius-card: 12px;
+  --radius-button: 8px;
+  --touch: 44px;
+}
+
+@theme inline {
+  --color-chilli: var(--chilli);
+  --color-chilli-dark: var(--chilli-dark);
+  --color-paprika: var(--paprika);
+  --color-cream: var(--cream);
+  --color-cream-deep: var(--cream-deep);
+  --color-charcoal: var(--charcoal);
+  --color-herb: var(--herb);
+  --color-coffee: var(--coffee);
+  --color-warm-white: var(--white);
+  --color-whatsapp: var(--whatsapp);
+  --color-whatsapp-dark: var(--whatsapp-dark);
+  --color-muted: var(--muted);
+  --color-border: var(--border);
+  --font-display: var(--font-bricolage), "Space Grotesk", system-ui, sans-serif;
+  --font-body: var(--font-dm-sans), "Manrope", system-ui, sans-serif;
+  --font-serif-brand: var(--font-cormorant), Georgia, serif;
+}
+
+html {
+  scroll-behavior: smooth;
+  background-color: var(--cream);
+  color: var(--charcoal);
+}
+
+body {
+  font-family: var(--font-body);
+  background-color: var(--cream);
+  color: var(--charcoal);
+  line-height: 1.6;
+  overflow-x: clip;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Subtle warm paper texture overlay */
+.paper-grain {
+  background-image:
+    radial-gradient(rgba(107, 68, 51, 0.035) 1px, transparent 0),
+    radial-gradient(rgba(184, 34, 39, 0.02) 1px, transparent 0);
+  background-size: 28px 28px;
+  background-position: 0 0, 14px 14px;
+}
+
+/* Focus visibility for WCAG 2.2 AA keyboard navigation */
+:where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
+  outline: 3px solid var(--chilli);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+/* Native dialog reset and backdrop */
+dialog.cafe-dialog {
+  margin: auto;
+  padding: 0;
+  border: none;
+  background: transparent;
+  max-width: min(94vw, 980px);
+  max-height: 92dvh;
+  overflow: visible;
+}
+
+dialog.cafe-dialog:modal {
+  overscroll-behavior: contain;
+}
+
+dialog.cafe-dialog::backdrop {
+  background: rgba(33, 25, 22, 0.88);
+  backdrop-filter: blur(4px);
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+
+dialog.cafe-drawer {
+  margin: 0;
+  padding: 0;
+  border: none;
+  background: transparent;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+}
+
+dialog.cafe-drawer:modal {
+  overscroll-behavior: contain;
+}
+
+dialog.cafe-drawer::backdrop {
+  background: rgba(33, 25, 22, 0.56);
+  backdrop-filter: blur(3px);
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+
+/* Hide scrollbars cleanly on horizontal mobile category pill strips */
+.no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+/* Responsive admin data tables (container-query driven) */
+.admin-table-wrapper {
+  overflow: auto;
+  max-inline-size: 100%;
+  container-type: inline-size;
+  border-radius: 1rem;
+  border: 1px solid var(--border);
+  background: var(--white);
+}
+
+.admin-table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  text-align: left;
+  font-size: 0.875rem;
+}
+
+.admin-table thead {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 1;
+  background: var(--cream-deep);
+}
+
+.admin-table thead th {
+  padding: 0.85rem 1rem;
+  font-family: var(--font-display);
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--coffee);
+  border-bottom: 1px solid var(--border);
+  white-space: nowrap;
+}
+
+.admin-table tbody th,
+.admin-table tbody td {
+  padding: 0.9rem 1rem;
+  border-bottom: 1px solid rgba(221, 200, 181, 0.55);
+  vertical-align: top;
+}
+
+.admin-table tbody tr:last-child th,
+.admin-table tbody tr:last-child td {
+  border-bottom: none;
+}
+
+.admin-table tbody th {
+  font-weight: 700;
+  color: var(--charcoal);
+}
+
+@container (width < 680px) {
+  .admin-table,
+  .admin-table thead,
+  .admin-table tbody,
+  .admin-table tr,
+  .admin-table th,
+  .admin-table td {
+    display: block;
+  }
+
+  .admin-table thead {
+    display: none;
+  }
+
+  .admin-table tbody tr {
+    padding: 0.9rem 1rem;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .admin-table tbody th,
+  .admin-table tbody td {
+    padding: 0.3rem 0;
+    border-bottom: none;
+  }
+
+  .admin-table tbody td[data-label]::before {
+    content: attr(data-label) ": ";
+    font-weight: 600;
+    font-size: 0.78rem;
+    color: var(--coffee);
+  }
+}
+
+/* Subtle hero entrance animation (never delays access) */
+@keyframes softReveal {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-soft-reveal {
+  animation: softReveal 0.4s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  .animate-soft-reveal,
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
