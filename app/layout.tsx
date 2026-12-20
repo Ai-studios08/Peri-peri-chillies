@@ -77,7 +77,6 @@ export default async function RootLayout({
   const initialUser = session
     ? {
         name: session.user.name,
-        email: session.user.email,
         role: session.user.role,
       }
     : null;
@@ -99,9 +98,14 @@ export default async function RootLayout({
           Skip to main content
         </a>
 
-        <SiteHeader initialUser={initialUser} whatsappUrl={whatsappUrl} />
+        <SiteHeader
+          initialUser={initialUser}
+          whatsappUrl={whatsappUrl}
+          phoneE164={settings.phoneE164}
+          phoneDisplay={settings.phoneDisplay}
+        />
 
-        <main id="main-content" className="flex-1 pb-20 md:pb-0">
+        <main id="main-content" className="min-w-0 flex-1">
           {children}
         </main>
 

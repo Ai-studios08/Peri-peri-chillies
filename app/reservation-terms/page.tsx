@@ -20,21 +20,21 @@ export default function ReservationTermsPage() {
   const policy = getActiveBookingPolicy();
 
   return (
-    <div className="py-10 sm:py-14">
-      <article className="mx-auto max-w-[780px] space-y-6 px-4 sm:px-6">
+    <div className="site-shell page-space">
+      <article className="policy-layout">
         <header>
           <p className="text-xs font-bold tracking-[0.16em] text-chilli uppercase">
             Booking Guidance
           </p>
-          <h1 className="font-display mt-2 text-3xl font-extrabold tracking-tight text-charcoal sm:text-4xl">
+          <h1 className="page-title mt-2">
             Reservation Terms
           </h1>
-          <p className="mt-2 text-sm text-muted">
+          <p className="mt-3 max-w-[50ch] text-base text-muted">
             {businessConfig.fullName} · {settings.hoursDisplay}
           </p>
         </header>
 
-        <div className="space-y-5 rounded-2xl border border-border bg-warm-white p-6 text-sm leading-relaxed text-charcoal/90 sm:p-8 sm:text-base">
+        <div className="space-y-7 rounded-2xl border border-border bg-warm-white p-4 text-base leading-relaxed text-charcoal/90 sm:p-8 2xl:p-10 2xl:text-lg">
           <section className="space-y-2">
             <h2 className="font-display text-lg font-bold text-charcoal">
               1. Instant confirmation vs. booking requests

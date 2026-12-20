@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import Image from '@/components/brand/CafeImage';
 import Link from 'next/link';
 import { FileText, Search, UtensilsCrossed, X } from 'lucide-react';
@@ -12,13 +12,16 @@ import type { AdminMenuItem } from '@/lib/repositories/content';
 interface MenuExplorerProps {
   items: AdminMenuItem[];
   phoneDisplay?: string;
+  menuPdfUrl: string | null;
 }
 
 export function MenuExplorer({
   items,
   phoneDisplay = businessConfig.phoneDisplay,
+  menuPdfUrl,
 }: MenuExplorerProps) {
   const [selectedCategory, setSelectedCategory] = useState<'All' | MenuCategory>('All');
+  const searchInput = useRef<HTMLInputElement>(null);
   const [searchQuery, setSearchQuery] = useState('');
 
   const availableCategories = useMemo(() => {
@@ -40,17 +43,32 @@ export function MenuExplorer({
     });
   }, [items, selectedCategory, searchQuery]);
 
+  const pdfLink = menuPdfUrl && (
+    <a
+      href={menuPdfUrl}
+      target="_blank"
+      rel="noopener noreferrer"
+      className="inline-flex min-h-[44px] shrink-0 items-center justify-center gap-2 rounded-lg border border-border bg-warm-white px-4 py-2.5 text-sm font-semibold text-charcoal transition hover:bg-cream-deep"
+    >
+      <FileText className="h-4 w-4 text-chilli" aria-hidden="true" />
+      <span>View Menu PDF</span>
+    </a>
+  );
+
   if (items.length === 0) {
     return (
-      <div className="rounded-2xl border border-border bg-warm-white p-8 text-center">
+      <div className="rounded-2xl border border-border bg-warm-white px-4 py-9 text-center sm:p-12">
         <UtensilsCrossed className="mx-auto h-8 w-8 text-chilli" aria-hidden="true" />
         <h2 className="font-display mt-3 text-xl font-bold text-charcoal">
-          Full dine-in menu coming soon
+          {menuPdfUrl ? 'Our dine-in menu' : 'Full dine-in menu coming soon'}
         </h2>
         <p className="mx-auto mt-2 max-w-md text-sm text-muted">
-          Our published dine-in menu is being updated with confirmed prices. Please call {phoneDisplay} or book a table to check today&apos;s selection.
+          {menuPdfUrl
+            ? `Browse our menu in the PDF or call ${phoneDisplay} to check today’s selection.`
+            : `We’re updating the menu with confirmed prices. Please call ${phoneDisplay} or book a table to check today’s selection.`}
         </p>
         <div className="mt-5 flex flex-wrap justify-center gap-3">
+          {pdfLink}
           <Link
             href="/reservation"
             className="inline-flex min-h-[44px] items-center rounded-xl bg-chilli px-5 py-2 text-sm font-bold text-warm-white"
@@ -63,10 +81,10 @@ export function MenuExplorer({
   }
 
   return (
-    <div className="space-y-7">
+    <div className="space-y-5">
       {/* Search + PDF bar */}
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-        <div className="relative w-full sm:max-w-md">
+        <div className="relative w-full sm:max-w-xl">
           <label htmlFor="menu-search" className="sr-only">
             Search menu items by dish name or category
           </label>
@@ -76,42 +94,36 @@ export function MenuExplorer({
           />
           <input
             id="menu-search"
+            ref={searchInput}
             type="search"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search dishes or categories (e.g. pasta, fries, coffee)"
-            className="min-h-[46px] w-full rounded-xl border border-border bg-warm-white py-2.5 pr-10 pl-10 text-sm text-charcoal placeholder:text-muted/75 focus:border-chilli focus:outline-none"
+            placeholder="Search dishes or categories"
+            className="min-h-[46px] w-full rounded-xl border border-border bg-warm-white py-2.5 pr-10 pl-10 text-sm text-charcoal placeholder:text-muted focus:border-chilli focus:outline-none"
           />
           {searchQuery && (
             <button
               type="button"
-              onClick={() => setSearchQuery('')}
+              onClick={() => {
+                setSearchQuery('');
+                searchInput.current?.focus();
+              }}
               aria-label="Clear search"
-              className="absolute top-1/2 right-2.5 inline-flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-md text-muted hover:bg-cream-deep hover:text-charcoal"
+              className="absolute top-1/2 right-0 inline-flex size-11 -translate-y-1/2 items-center justify-center rounded-md text-muted hover:bg-cream-deep hover:text-charcoal"
             >
               <X className="h-4 w-4" aria-hidden="true" />
             </button>
           )}
         </div>
 
-        {businessConfig.menuPdfUrl && (
-          <a
-            href={businessConfig.menuPdfUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg border border-border bg-warm-white px-4 py-2.5 text-sm font-semibold text-charcoal transition hover:bg-cream-deep"
-          >
-            <FileText className="h-4 w-4 text-chilli" aria-hidden="true" />
-            <span>View Menu PDF</span>
-          </a>
-        )}
+        {pdfLink}
       </div>
 
       {/* Scrollable category filter pills */}
       <div
         role="group"
         aria-label="Menu categories"
-        className="no-scrollbar -mx-4 flex gap-2 overflow-x-auto px-4 pb-1 sm:mx-0 sm:flex-wrap sm:px-0"
+        className="category-strip"
       >
         <button
           type="button"
@@ -146,7 +158,9 @@ export function MenuExplorer({
         })}
       </div>
 
-      {/* Results grid or empty state */}
+      <p className="sr-only" role="status">
+        {filteredItems.length} {filteredItems.length === 1 ? 'dish' : 'dishes'} found
+      </p>
       {filteredItems.length === 0 ? (
         <div className="rounded-2xl border border-border bg-warm-white px-6 py-12 text-center">
           <p className="font-display text-lg font-bold text-charcoal">
@@ -167,7 +181,7 @@ export function MenuExplorer({
           </button>
         </div>
       ) : (
-        <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+        <div className="grid gap-5 min-[35rem]:grid-cols-2 min-[55rem]:grid-cols-3 min-[75rem]:grid-cols-4 min-[100rem]:grid-cols-5 min-[125rem]:grid-cols-6">
           {filteredItems.map((item, index) => (
             <article
               key={item.id}
@@ -179,7 +193,8 @@ export function MenuExplorer({
                   defer={index > 0}
                   alt={item.alt}
                   fill
-                  cap={828} sizes="(min-width: 1280px) 270px, (min-width: 1240px) 369px, (min-width: 1024px) calc((100vw - 134px) / 3), (min-width: 640px) calc(50vw - 38px), calc(100vw - 34px)"
+                  cap={960}
+                  sizes="(min-width: 2000px) 16vw, (min-width: 1600px) 18vw, (min-width: 1200px) 23vw, (min-width: 880px) 30vw, (min-width: 560px) 46vw, calc(100vw - 32px)"
                   className="object-cover transition duration-500 group-hover:scale-[1.03]"
                 />
               </div>
@@ -191,7 +206,7 @@ export function MenuExplorer({
                   </span>
                   {item.diet !== 'unconfirmed' && (
                     <span
-                      className="inline-flex items-center gap-1.5 text-xs font-medium text-charcoal/80"
+                      className="inline-flex shrink-0 items-center gap-1.5 text-xs font-medium text-charcoal/80"
                       title={item.diet === 'veg' ? 'Vegetarian' : 'Non-vegetarian'}
                     >
                       <span
@@ -213,9 +228,9 @@ export function MenuExplorer({
                   )}
                 </div>
 
-                <h3 className="font-display mt-2 text-lg font-bold leading-snug text-charcoal">
+                <h2 className="font-display mt-2 text-lg font-bold leading-snug text-charcoal">
                   {item.name}
-                </h3>
+                </h2>
 
                 <p className="mt-1.5 flex-1 text-sm leading-relaxed text-muted">
                   {item.description}
@@ -227,7 +242,7 @@ export function MenuExplorer({
                   </p>
                 )}
 
-                <div className="mt-4 flex items-center justify-between border-t border-border/70 pt-3">
+                <div className="mt-4 flex flex-wrap items-center justify-between gap-x-2 border-t border-border/70 pt-1">
                   {item.priceINR !== null ? (
                     <span className="font-display text-base font-bold text-charcoal">
                       {businessConfig.currencySymbol}
@@ -241,7 +256,8 @@ export function MenuExplorer({
 
                   <Link
                     href="/reservation"
-                    className="text-xs font-semibold text-chilli hover:underline"
+                    aria-label={`Book table at Perii Chillies (${item.name})`}
+                    className="inline-flex min-h-11 items-center text-sm font-semibold text-chilli hover:underline"
                   >
                     Book table
                   </Link>

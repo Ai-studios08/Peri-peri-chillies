@@ -20,10 +20,10 @@ import {
 } from 'lucide-react';
 import { listServiceHours } from '@/lib/booking/inventory';
 import { DAY_NAMES_LONG } from '@/lib/constants';
-import { getEditorialPhoto } from '@/lib/repositories/content';
 import { businessConfig } from '@/config/business';
 import {
   getCafeSettings,
+  getEditorialPhoto,
   getSiteContent,
   listPublicGalleryPhotos,
   listPublicMenuItems,
@@ -40,12 +40,12 @@ export const dynamic = 'force-dynamic';
 export function generateMetadata(): Metadata {
   const photo = getEditorialPhoto('hero');
   return buildPageMetadata({
-  ogImagePath: photo?.src,
-  title: 'Perii Chillies – Ashiyana | Food, Coffee & Table Bookings in Lucknow',
-  description:
-    'Visit Perii Chillies – Ashiyana inside Food Park Ashiyana, opposite NABARD, Lucknow. Book a table online or chat on WhatsApp, browse the menu and plan celebrations.',
-  path: '/',
-  useTitleTemplate: false,
+    ogImagePath: photo?.src,
+    title: 'Perii Chillies – Ashiyana | Food, Coffee & Table Bookings in Lucknow',
+    description:
+      'Visit Perii Chillies – Ashiyana inside Food Park Ashiyana, opposite NABARD, Lucknow. Book a table online or chat on WhatsApp, browse the menu and plan celebrations.',
+    path: '/',
+    useTitleTemplate: false,
   });
 }
 
@@ -102,27 +102,27 @@ export default function HomePage() {
       />}
 
       {/* HERO SECTION */}
-      <section className="relative overflow-hidden pt-4 pb-8 sm:pt-8 lg:pt-12 lg:pb-12">
-        <div className="mx-auto max-w-[1240px] px-4 sm:px-6 lg:px-10">
-          <div className="grid items-center gap-5 lg:grid-cols-12 lg:gap-10">
-            <div className="lg:col-span-6">
-              <div className="hidden items-center gap-2 text-xs lg:inline-flex font-bold tracking-[0.14em] text-coffee uppercase">
+      <section className="pt-4 pb-6 sm:py-7 lg:py-[clamp(2rem,3vw,3.25rem)]">
+        <div className="site-shell">
+          <div className="layout-gap grid items-center md:grid-cols-2 lg:grid-cols-[minmax(0,0.95fr)_minmax(0,1.05fr)]">
+            <div className="min-w-0">
+              <div className="hidden items-center gap-2 text-xs md:inline-flex font-bold tracking-[0.14em] text-coffee uppercase">
                 <MapPin className="h-3.5 w-3.5 text-chilli" aria-hidden="true" />
                 <span>{content.hero_eyebrow}</span>
               </div>
 
-              <h1 className="font-display mt-1 text-balance text-[2.45rem] lg:mt-4 font-extrabold leading-[1.03] tracking-tight text-charcoal sm:text-6xl lg:text-[4.25rem]">
+              <h1 className="font-display mt-1 max-w-[15ch] text-balance text-[clamp(2.125rem,10vw,3.75rem)] font-extrabold leading-[1.02] tracking-tight text-charcoal md:mt-3 md:text-[clamp(2.5rem,5vw,6.25rem)]">
                 {content.hero_headline}
               </h1>
 
-              <p className="mt-3 max-w-[52ch] text-base leading-relaxed text-charcoal/85 sm:text-lg">
+              <p className="mt-3 max-w-[52ch] text-base leading-relaxed text-charcoal/85 lg:text-lg 2xl:text-xl">
                 {content.hero_body}
               </p>
 
-              <div className="mt-5 flex flex-wrap items-center gap-2 sm:gap-3">
+              <div className="mt-5 flex flex-wrap items-center gap-2 xl:gap-3">
                 <Link
                   href="/reservation"
-                  className="inline-flex min-h-[48px] items-center justify-center gap-2 rounded-xl bg-chilli px-3.5 py-3 text-sm sm:px-5 sm:text-base font-semibold text-warm-white shadow-sm transition hover:bg-chilli-dark active:scale-[0.98]"
+                  className="inline-flex min-h-[48px] items-center justify-center gap-2 rounded-xl bg-chilli px-3 py-3 text-sm font-semibold lg:px-5 lg:text-base text-warm-white shadow-sm transition hover:bg-chilli-dark active:scale-[0.98]"
                 >
                   <CalendarCheck className="h-5 w-5" aria-hidden="true" />
                   <span>Book online</span>
@@ -133,7 +133,7 @@ export default function HomePage() {
                     href={directWhatsappUrl}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="inline-flex min-h-[48px] items-center justify-center gap-2 rounded-xl bg-whatsapp px-3.5 py-3 text-sm sm:px-5 sm:text-base font-semibold text-warm-white shadow-sm transition hover:bg-whatsapp-dark"
+                    className="inline-flex min-h-[48px] items-center justify-center gap-2 rounded-xl bg-whatsapp px-3 py-3 text-sm font-semibold lg:px-5 lg:text-base text-warm-white shadow-sm transition hover:bg-whatsapp-dark"
                   >
                     <MessageCircle className="h-5 w-5" aria-hidden="true" />
                     <span>WhatsApp</span>
@@ -142,7 +142,7 @@ export default function HomePage() {
 
                 <Link
                   href="/menu"
-                  className="hidden min-h-[48px] items-center justify-center gap-2 px-2 py-3 text-sm md:inline-flex font-semibold text-chilli transition hover:border-chilli hover:bg-chilli/5"
+                  className="hidden min-h-[48px] items-center justify-center gap-2 px-2 py-3 text-sm font-semibold sm:inline-flex md:hidden min-[72rem]:inline-flex text-chilli transition hover:border-chilli hover:bg-chilli/5"
                 >
                   <UtensilsCrossed className="h-4 w-4" aria-hidden="true" />
                   <span>Explore Menu</span>
@@ -151,7 +151,7 @@ export default function HomePage() {
 
               <div className="mt-5 flex flex-wrap items-center gap-x-5 gap-y-2 border-t border-border pt-5 text-sm">
                 <span className="font-semibold text-charcoal">{settings.hoursDisplay}</span>
-                <span className="hidden text-border sm:inline" aria-hidden="true">
+                <span className="hidden text-border xl:inline" aria-hidden="true">
                   |
                 </span>
                 <a
@@ -166,9 +166,14 @@ export default function HomePage() {
               </div>
             </div>
 
-            <div className="relative -order-1 lg:order-none lg:col-span-6">
-              <div className="relative overflow-hidden rounded-2xl border border-border bg-warm-white shadow-lg">
-                <EditorialPhoto surface="hero" className="aspect-[16/10] w-full object-cover sm:aspect-[16/9]" priority />
+            <div className="relative -order-1 min-w-0 md:order-none md:self-stretch">
+              <div className="relative h-full overflow-hidden rounded-2xl border border-border bg-warm-white shadow-lg md:min-h-[min(30vw,36rem)]">
+                <EditorialPhoto
+                  surface="hero"
+                  className="aspect-[16/10] max-h-[40svh] w-full object-cover object-[75%_center] md:absolute md:inset-0 md:h-full md:max-h-none"
+                  sizes="(min-width: 768px) 48vw, calc(100vw - 32px)"
+                  priority
+                />
               </div>
             </div>
           </div>
@@ -177,30 +182,30 @@ export default function HomePage() {
 
       {/* BRAND HIGHLIGHTS */}
       <section className="bg-chilli text-warm-white">
-        <div className="mx-auto max-w-[1240px] px-4 py-7 sm:px-6 lg:px-10">
-          <div className="grid grid-cols-2 gap-5 lg:grid-cols-4 lg:gap-8">
-            <div className="flex items-start gap-3">
+        <div className="site-shell py-6 lg:py-7">
+          <div className="grid grid-cols-2 gap-x-3 gap-y-5 sm:gap-6 lg:grid-cols-4 2xl:gap-10">
+            <div className="flex flex-col items-start gap-1.5 min-[30rem]:flex-row sm:gap-3">
               <Flame className="mt-0.5 h-5 w-5 shrink-0 text-cream" aria-hidden="true" />
               <div>
                 <h2 className="font-display text-sm font-bold sm:text-base">Flavorful food</h2>
                 <p className="mt-0.5 text-xs text-warm-white sm:text-sm">Freshly prepared plates and cafe bites.</p>
               </div>
             </div>
-            <div className="flex items-start gap-3">
+            <div className="flex flex-col items-start gap-1.5 min-[30rem]:flex-row sm:gap-3">
               <Coffee className="mt-0.5 h-5 w-5 shrink-0 text-cream" aria-hidden="true" />
               <div>
                 <h2 className="font-display text-sm font-bold sm:text-base">Coffee & conversations</h2>
                 <p className="mt-0.5 text-xs text-warm-white sm:text-sm">Hot and iced pours made for unhurried catch-ups.</p>
               </div>
             </div>
-            <div className="flex items-start gap-3">
+            <div className="flex flex-col items-start gap-1.5 min-[30rem]:flex-row sm:gap-3">
               <Trees className="mt-0.5 h-5 w-5 shrink-0 text-cream" aria-hidden="true" />
               <div>
                 <h2 className="font-display text-sm font-bold sm:text-base">Open-air seating</h2>
                 <p className="mt-0.5 text-xs text-warm-white sm:text-sm">Relaxed seating inside Food Park Ashiyana.</p>
               </div>
             </div>
-            <div className="flex items-start gap-3">
+            <div className="flex flex-col items-start gap-1.5 min-[30rem]:flex-row sm:gap-3">
               <HeartHandshake className="mt-0.5 h-5 w-5 shrink-0 text-cream" aria-hidden="true" />
               <div>
                 <h2 className="font-display text-sm font-bold sm:text-base">Friendly hospitality</h2>
@@ -213,8 +218,8 @@ export default function HomePage() {
 
       {/* FEATURED PUBLISHED MENU */}
       {featuredMenu.length > 0 && (
-        <section className="py-12 sm:py-16 lg:py-20">
-          <div className="mx-auto max-w-[1240px] px-4 sm:px-6 lg:px-10">
+        <section className="section-space">
+          <div className="site-shell">
             <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
               <div>
                 <p className="text-xs font-bold tracking-[0.16em] text-chilli uppercase">On the table</p>
@@ -243,7 +248,9 @@ export default function HomePage() {
                       alt={item.alt}
                       fill
                       loading="lazy"
-                      defer cap={768} sizes="(min-width: 1240px) 369px, (min-width: 1024px) calc((100vw - 134px) / 3), (min-width: 640px) calc(50vw - 38px), calc(100vw - 34px)"
+                      defer
+                      cap={1080}
+                      sizes="(min-width: 1024px) calc(31vw - 16px), (min-width: 640px) calc(46.5vw - 12px), calc(100vw - 32px)"
                       className="object-cover transition duration-500 group-hover:scale-[1.03]"
                     />
                   </div>
@@ -268,20 +275,20 @@ export default function HomePage() {
       )}
 
       {/* OUR VIBE */}
-      <section className="border-y border-border/80 bg-warm-white py-12 sm:py-16 lg:py-20">
-        <div className="mx-auto grid max-w-[1240px] items-center gap-8 px-4 sm:px-6 lg:grid-cols-12 lg:gap-12 lg:px-10">
-          <div className="lg:col-span-6">
+      <section className="border-y border-border/80 bg-warm-white section-space">
+        <div className="site-shell layout-gap grid items-center md:grid-cols-2">
+          <div className="min-w-0">
             <div className="relative overflow-hidden rounded-2xl border border-border bg-cream">
-              <EditorialPhoto defer surface="about" className="aspect-[3/2] w-full object-cover" />
+              <EditorialPhoto defer surface="about" className="aspect-[3/2] w-full object-cover" sizes="(min-width: 768px) 46vw, calc(100vw - 32px)" />
             </div>
           </div>
 
-          <div className="lg:col-span-6">
+          <div className="min-w-0">
             <p className="text-xs font-bold tracking-[0.16em] text-coffee uppercase">Modern Chilli Café</p>
             <h2 className="font-display mt-2 text-3xl font-extrabold tracking-tight text-charcoal sm:text-4xl">
               {content.vibe_heading}
             </h2>
-            <p className="mt-4 text-base leading-relaxed text-muted">{content.vibe_body}</p>
+            <p className="mt-4 max-w-[64ch] text-base leading-relaxed text-muted xl:text-lg">{content.vibe_body}</p>
             <p className="mt-3 text-sm font-medium text-charcoal">Sip. Spice. Socialise.</p>
             <div className="mt-6">
               <Link
@@ -297,8 +304,8 @@ export default function HomePage() {
       </section>
 
       {/* SOCIAL OCCASIONS */}
-      <section className="py-12 sm:py-16 lg:py-20">
-        <div className="mx-auto max-w-[1240px] px-4 sm:px-6 lg:px-10">
+      <section className="section-space">
+        <div className="site-shell">
           <div className="max-w-2xl">
             <p className="text-xs font-bold tracking-[0.16em] text-chilli uppercase">Gather together</p>
             <h2 className="font-display mt-1.5 text-3xl font-extrabold tracking-tight text-charcoal sm:text-4xl">
@@ -307,10 +314,10 @@ export default function HomePage() {
           </div>
 
           <div className="mt-8 grid gap-6 md:grid-cols-3">
-            <div className="rounded-xl border border-border bg-warm-white p-6 shadow-2xs">
+            <div className="flex flex-col items-start rounded-xl border border-border bg-warm-white p-5 shadow-2xs xl:p-7">
               <Coffee className="h-6 w-6 text-coffee" aria-hidden="true" />
               <h3 className="font-display mt-4 text-xl font-bold text-charcoal">Coffee Dates</h3>
-              <p className="mt-2 text-sm leading-relaxed text-muted">
+              <p className="mt-2 flex-1 text-sm leading-relaxed text-muted 2xl:text-base">
                 Cozy conversations, hot brews and chilled drinks without the rush.
               </p>
               <Link
@@ -322,10 +329,10 @@ export default function HomePage() {
               </Link>
             </div>
 
-            <div className="rounded-xl border border-border bg-warm-white p-6 shadow-2xs">
+            <div className="flex flex-col items-start rounded-xl border border-border bg-warm-white p-5 shadow-2xs xl:p-7">
               <Users className="h-6 w-6 text-paprika" aria-hidden="true" />
               <h3 className="font-display mt-4 text-xl font-bold text-charcoal">Friends&apos; Hangouts</h3>
-              <p className="mt-2 text-sm leading-relaxed text-muted">
+              <p className="mt-2 flex-1 text-sm leading-relaxed text-muted 2xl:text-base">
                 Easy-to-share plates, snacks and breezy open-air evenings in Ashiyana.
               </p>
               <Link
@@ -337,10 +344,10 @@ export default function HomePage() {
               </Link>
             </div>
 
-            <div className="rounded-xl border border-chilli/25 bg-warm-white p-6 shadow-2xs">
+            <div className="flex flex-col items-start rounded-xl border border-chilli/25 bg-warm-white p-5 shadow-2xs xl:p-7">
               <PartyPopper className="h-6 w-6 text-chilli" aria-hidden="true" />
               <h3 className="font-display mt-4 text-xl font-bold text-charcoal">Group Celebrations</h3>
-              <p className="mt-2 text-sm leading-relaxed text-muted">
+              <p className="mt-2 flex-1 text-sm leading-relaxed text-muted 2xl:text-base">
                 Birthdays, anniversaries, kitty parties and casual reunions — share your group size for confirmation.
               </p>
               <Link
@@ -357,8 +364,8 @@ export default function HomePage() {
 
       {/* APPROVED GALLERY PREVIEW */}
       {previewGallery.length > 0 && (
-        <section className="border-t border-border/80 py-12 sm:py-16 lg:py-20">
-          <div className="mx-auto max-w-[1240px] px-4 sm:px-6 lg:px-10">
+        <section className="border-t border-border/80 section-space">
+          <div className="site-shell">
             <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
               <div>
                 <p className="text-xs font-bold tracking-[0.16em] text-coffee uppercase">Visual moodboard</p>
@@ -398,7 +405,9 @@ export default function HomePage() {
                     alt={photo.alt}
                     fill
                     loading="lazy"
-                    defer cap={560} sizes="(min-width: 1240px) 276px, (min-width: 768px) calc(25vw - 30px), calc(50vw - 26px)"
+                    defer
+                    cap={828}
+                    sizes="(min-width: 768px) calc(23.25vw - 12px), calc(50vw - 24px)"
                     className="object-cover transition duration-500 group-hover:scale-105"
                   />
                 </Link>
@@ -409,8 +418,8 @@ export default function HomePage() {
       )}
 
       {/* FINAL CONVERSION */}
-      <section className="bg-chilli py-14 text-warm-white sm:py-16">
-        <div className="mx-auto flex max-w-[1240px] flex-col items-start justify-between gap-6 px-4 sm:px-6 lg:flex-row lg:items-center lg:px-10">
+      <section className="section-space bg-chilli text-warm-white">
+        <div className="site-shell flex flex-col items-start justify-between gap-6 lg:flex-row lg:items-center">
           <div>
             <h2 className="font-display text-3xl font-extrabold tracking-tight sm:text-4xl">
               Good food. Great company. Your table awaits.
@@ -419,7 +428,7 @@ export default function HomePage() {
               {businessConfig.shortAddress} · {settings.hoursDisplay}
             </p>
           </div>
-          <div className="flex flex-wrap gap-3">
+          <div className="flex flex-wrap gap-3 lg:shrink-0">
             <Link
               href="/reservation"
               className="inline-flex min-h-[48px] items-center gap-2 rounded-xl bg-warm-white px-6 py-3 text-base font-bold text-chilli shadow-sm transition hover:bg-cream"

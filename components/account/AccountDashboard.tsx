@@ -2,6 +2,7 @@
 
 import React, { useState } from 'react';
 import Link from 'next/link';
+import { useSignOut } from '@/components/auth/useSignOut';
 import { useRouter } from 'next/navigation';
 import {
   CalendarCheck,
@@ -60,7 +61,7 @@ export function AccountDashboard({
   const [reschedErr, setReschedErr] = useState<string | null>(null);
   const [reschedMsg, setReschedMsg] = useState<string | null>(null);
   const [bookingErr, setBookingErr] = useState<string | null>(null);
-  const [signingOut, setSigningOut] = useState(false);
+  const { signingOut, signOutError, handleSignOut } = useSignOut();
 
   const handleSaveProfile = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -141,15 +142,18 @@ export function AccountDashboard({
           item.id === payload.reservation!.id ? payload.reservation! : item,
         ),
       );
-      setCancelTarget(null);
+      if (reschedId === cancelTarget.id) setReschedId(null);
+      setReschedMsg(null);
     } catch {
       setBookingErr('Network error while cancelling request.');
     } finally {
+      setCancelTarget(null);
       setCancelling(false);
     }
   };
 
   const handleOpenReschedule = (item: ReservationRecord) => {
+    setBookingErr(null);
     setReschedId(item.id);
     setReschedDate(item.reservationDate);
     setReschedTime(item.arrivalTime);
@@ -199,21 +203,10 @@ export function AccountDashboard({
     }
   };
 
-  const handleSignOut = async () => {
-    setSigningOut(true);
-    try {
-      await fetch('/api/auth/logout', { method: 'POST' });
-      router.push('/');
-      router.refresh();
-    } finally {
-      setSigningOut(false);
-    }
-  };
-
   return (
-    <div className="mx-auto max-w-[1240px] space-y-8 px-4 py-8 sm:px-6 sm:py-12 lg:px-10">
+    <div className="site-shell page-space space-y-[var(--layout-gap)]">
       {/* Header */}
-      <div className="flex flex-col gap-4 rounded-2xl border border-border bg-warm-white p-6 shadow-xs sm:flex-row sm:items-center sm:justify-between">
+      <div className="flex flex-col gap-4 rounded-2xl border border-border bg-warm-white p-4 shadow-xs sm:flex-row sm:p-6 sm:items-center sm:justify-between">
         <div className="flex min-w-0 items-start gap-3.5">
           <span className="inline-flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-chilli/10 text-chilli">
             <UserCircle2 className="h-7 w-7" aria-hidden="true" />
@@ -255,9 +248,15 @@ export function AccountDashboard({
         </div>
       </div>
 
-      <div className="grid gap-8 lg:grid-cols-12">
+      {signOutError && (
+        <p role="alert" className="text-sm font-semibold text-chilli">
+          {signOutError}
+        </p>
+      )}
+
+      <div className="layout-gap grid items-start lg:grid-cols-12">
         {/* Profile Form */}
-        <section className="rounded-2xl border border-border bg-warm-white p-6 shadow-xs lg:col-span-4">
+        <section className="rounded-2xl border border-border bg-warm-white p-4 shadow-xs sm:p-6 lg:col-span-4">
           <h2 className="font-display text-xl font-bold text-charcoal">
             Your Profile
           </h2>
@@ -408,7 +407,7 @@ export function AccountDashboard({
         </section>
 
         {/* Customer Bookings */}
-        <section className="space-y-4 lg:col-span-8">
+        <section className="row-start-1 min-w-0 space-y-4 lg:col-span-8 lg:row-auto">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <h2 className="font-display text-2xl font-bold text-charcoal">
@@ -446,7 +445,7 @@ export function AccountDashboard({
           )}
 
           {reservations.length === 0 ? (
-            <div className="rounded-2xl border border-border bg-warm-white p-10 text-center">
+            <div className="rounded-2xl border border-border bg-warm-white p-5 text-center sm:p-10">
               <CalendarCheck className="mx-auto h-8 w-8 text-coffee" aria-hidden="true" />
               <h3 className="font-display mt-3 text-lg font-bold text-charcoal">
                 No requests saved yet
@@ -464,7 +463,7 @@ export function AccountDashboard({
           ) : (
             <div className="space-y-4">
               {reservations.map((item) => {
-                const isRescheduling = reschedId === item.id;
+                const isRescheduling = item.canReschedule && reschedId === item.id;
                 return (
                   <article
                     key={item.id}
@@ -493,10 +492,12 @@ export function AccountDashboard({
                         {item.canReschedule && (
                           <button
                             type="button"
+                            disabled={reschedSaving || cancelling}
+                            aria-expanded={isRescheduling}
                             onClick={() =>
                               isRescheduling ? setReschedId(null) : handleOpenReschedule(item)
                             }
-                            className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-border bg-cream px-3 py-1.5 text-xs font-semibold text-charcoal hover:bg-cream-deep"
+                            className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-border bg-cream px-3 py-1.5 text-xs font-semibold text-charcoal hover:bg-cream-deep"
                           >
                             <CalendarClock className="h-3.5 w-3.5" aria-hidden="true" />
                             <span>{isRescheduling ? 'Close' : 'Reschedule'}</span>
@@ -505,8 +506,9 @@ export function AccountDashboard({
                         {item.canCancel && (
                           <button
                             type="button"
+                            disabled={reschedSaving || cancelling}
                             onClick={() => setCancelTarget(item)}
-                            className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-chilli/30 px-3 py-1.5 text-xs font-semibold text-chilli hover:bg-chilli/5"
+                            className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-chilli/30 px-3 py-1.5 text-xs font-semibold text-chilli hover:bg-chilli/5"
                           >
                             <XCircle className="h-3.5 w-3.5" aria-hidden="true" />
                             <span>Cancel</span>
@@ -518,7 +520,7 @@ export function AccountDashboard({
                     {isRescheduling && (
                       <form
                         onSubmit={(e) => handleSubmitReschedule(e, item)}
-                        className="mt-4 grid gap-3 rounded-xl border border-border bg-cream/40 p-4 sm:grid-cols-3"
+                        className="mt-4 grid gap-3 rounded-xl border border-border bg-cream/40 p-3 sm:grid-cols-[minmax(10rem,1.2fr)_1fr_1fr] sm:p-4"
                       >
                         <div>
                           <label htmlFor={`resched-date-${item.id}`} className="mb-1 block text-xs font-semibold text-charcoal">
@@ -528,9 +530,10 @@ export function AccountDashboard({
                             id={`resched-date-${item.id}`}
                             type="date"
                             min={getTodayKolkataDateString()}
+                            disabled={reschedSaving}
                             value={reschedDate}
                             onChange={(e) => setReschedDate(e.target.value)}
-                            className="min-h-[42px] w-full rounded-lg border border-border bg-warm-white px-3 text-sm"
+                            className="min-h-11 w-full rounded-lg border border-border bg-warm-white px-3 text-sm"
                             required
                           />
                         </div>
@@ -541,9 +544,10 @@ export function AccountDashboard({
                           <input
                             id={`resched-time-${item.id}`}
                             type="time"
+                            disabled={reschedSaving}
                             value={reschedTime}
                             onChange={(e) => setReschedTime(e.target.value)}
-                            className="min-h-[42px] w-full rounded-lg border border-border bg-warm-white px-3 text-sm"
+                            className="min-h-11 w-full rounded-lg border border-border bg-warm-white px-3 text-sm"
                             required
                           />
                         </div>
@@ -551,7 +555,7 @@ export function AccountDashboard({
                           <button
                             type="submit"
                             disabled={reschedSaving}
-                            className="flex min-h-[42px] w-full items-center justify-center gap-2 rounded-lg bg-chilli px-4 text-sm font-bold text-warm-white hover:bg-chilli-dark disabled:opacity-60"
+                            className="flex min-h-11 w-full items-center justify-center gap-2 rounded-lg bg-chilli px-4 text-sm font-bold text-warm-white hover:bg-chilli-dark disabled:opacity-60"
                           >
                             {reschedSaving && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
                             <span>Save new time</span>
@@ -592,6 +596,7 @@ export function AccountDashboard({
             : ''
         }
         confirmLabel="Yes, cancel request"
+        cancelLabel="Keep booking"
         busy={cancelling}
         onConfirm={handleConfirmCancel}
         onCancel={() => setCancelTarget(null)}

@@ -5,13 +5,13 @@ import { ChilliAccent } from '@/components/brand/BrandLogo';
 
 export default function NotFound() {
   return (
-    <section className="mx-auto flex min-h-[65dvh] max-w-[820px] flex-col items-center justify-center px-4 py-16 text-center sm:px-6">
+    <section className="site-shell section-space flex min-h-[60dvh] flex-col items-center justify-center text-center">
       <div className="inline-flex items-center gap-2 rounded-full border border-chilli/20 bg-warm-white px-4 py-1.5 text-xs font-semibold tracking-wider text-chilli uppercase">
         <ChilliAccent className="h-5 w-5" />
         <span>404 · Page Not Found</span>
       </div>
 
-      <h1 className="font-display mt-6 text-4xl font-extrabold tracking-tight text-charcoal sm:text-5xl">
+      <h1 className="page-title mt-6">
         Oops! Things got a little spicy.
       </h1>
 

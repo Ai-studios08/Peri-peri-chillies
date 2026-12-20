@@ -2,7 +2,8 @@
 
 import React, { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
-import { usePathname, useRouter } from 'next/navigation';
+import { useSignOut } from '@/components/auth/useSignOut';
+import { usePathname } from 'next/navigation';
 import {
   CalendarCheck,
   LogIn,
@@ -18,30 +19,26 @@ import { businessConfig, navigationLinks } from '@/config/business';
 
 export interface HeaderUserSummary {
   name: string;
-  email: string;
   role: 'customer' | 'staff' | 'admin';
 }
 
 interface SiteHeaderProps {
+  phoneE164: string;
+  phoneDisplay: string;
   initialUser?: HeaderUserSummary | null;
   whatsappUrl?: string | null;
 }
 
 export function SiteHeader({
-  initialUser = null,
+  phoneE164,
+  phoneDisplay,
+  initialUser: user = null,
   whatsappUrl = null,
 }: SiteHeaderProps) {
   const pathname = usePathname();
-  const router = useRouter();
   const drawerRef = useRef<HTMLDialogElement>(null);
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
-  const [user, setUser] = useState<HeaderUserSummary | null>(initialUser);
-  const [isSigningOut, setIsSigningOut] = useState(false);
-
-  // Sync user state whenever server layout updates prop or pathname changes
-  useEffect(() => {
-    setUser(initialUser);
-  }, [initialUser]);
+  const { signingOut, signOutError, handleSignOut } = useSignOut();
 
   // Hide public header chrome on /admin where AdminShell provides its own navigation
   const isAdminArea = pathname.startsWith('/admin');
@@ -71,25 +68,11 @@ export function SiteHeader({
   }, [pathname]);
 
   useEffect(() => {
-    const dialog = drawerRef.current;
-    if (!dialog) return;
-    const handleClose = () => setIsDrawerOpen(false);
-    dialog.addEventListener('close', handleClose);
-    return () => dialog.removeEventListener('close', handleClose);
-  }, []);
-
-  const handleSignOut = async () => {
-    setIsSigningOut(true);
-    try {
-      await fetch('/api/auth/logout', { method: 'POST' });
-      setUser(null);
-      closeDrawer();
-      router.push('/');
-      router.refresh();
-    } finally {
-      setIsSigningOut(false);
-    }
-  };
+    if (!isDrawerOpen) return;
+    const desktop = window.matchMedia('(min-width: 70rem)');
+    desktop.addEventListener('change', closeDrawer);
+    return () => desktop.removeEventListener('change', closeDrawer);
+  }, [isDrawerOpen]);
 
   if (isAdminArea) {
     return null;
@@ -97,17 +80,17 @@ export function SiteHeader({
 
   return (
     <header className="sticky top-0 z-40 border-b border-border/80 bg-cream/95 backdrop-blur-md">
-      <div className="mx-auto flex max-w-[1240px] items-center justify-between gap-2 px-4 py-2.5 sm:px-6 lg:gap-3 lg:px-6 xl:px-10">
+      <div className="site-shell flex items-center justify-between gap-2 py-2 sm:py-3 xl:gap-4">
         <Link
           href="/"
           aria-label={`${businessConfig.fullName} home`}
-          className="shrink-0 rounded-lg py-0.5 transition-opacity hover:opacity-90"
+          className="inline-flex min-w-0 rounded-lg py-0.5 transition-opacity hover:opacity-90"
         >
           <BrandLockup variant="dark-on-cream" compact />
         </Link>
 
         {/* Desktop navigation */}
-        <nav aria-label="Primary" className="hidden items-center gap-0.5 lg:flex">
+        <nav aria-label="Primary" className="hidden items-center gap-0.5 min-[70rem]:flex 2xl:gap-2">
           {navigationLinks.map((item) => {
             const active = isActive(item.href);
             return (
@@ -115,7 +98,7 @@ export function SiteHeader({
                 key={item.href}
                 href={item.href}
                 aria-current={active ? 'page' : undefined}
-                className={`relative shrink-0 whitespace-nowrap rounded-md px-2 py-2 text-[13px] font-medium transition-colors xl:px-3 xl:text-[14px] ${
+                className={`relative shrink-0 whitespace-nowrap rounded-md px-2 py-3 text-sm font-medium transition-colors xl:px-3 2xl:text-base ${
                   active
                     ? 'font-semibold text-chilli'
                     : 'text-charcoal/85 hover:bg-cream-deep/60 hover:text-charcoal'
@@ -187,7 +170,7 @@ export function SiteHeader({
             aria-label="Open navigation menu"
             aria-expanded={isDrawerOpen}
             aria-controls="mobile-nav-drawer"
-            className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg border border-border bg-warm-white text-charcoal transition hover:bg-cream-deep lg:hidden"
+            className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg border border-border bg-warm-white text-charcoal transition hover:bg-cream-deep min-[70rem]:hidden"
           >
             <Menu className="h-5 w-5" aria-hidden="true" />
           </button>
@@ -200,13 +183,14 @@ export function SiteHeader({
         id="mobile-nav-drawer"
         aria-label="Site navigation"
         className="cafe-drawer"
+        onClose={() => setIsDrawerOpen(false)}
         onClick={(e) => {
           if (e.target === drawerRef.current) {
             closeDrawer();
           }
         }}
       >
-        <div className="ml-auto flex h-full w-full max-w-[330px] flex-col bg-cream px-5 py-5 shadow-2xl">
+        <div className="ml-auto flex h-full w-full max-w-sm flex-col overflow-y-auto overscroll-contain bg-cream p-4 pb-[calc(1rem+env(safe-area-inset-bottom,0px))] shadow-2xl">
           <div className="flex items-center justify-between border-b border-border pb-4">
             <Link href="/" onClick={closeDrawer} className="rounded-md">
               <BrandLockup variant="dark-on-cream" compact />
@@ -222,7 +206,7 @@ export function SiteHeader({
             </button>
           </div>
 
-          <nav aria-label="Mobile" className="mt-4 flex-1 overflow-y-auto">
+          <nav aria-label="Mobile" className="mt-4 flex-1">
             <ul className="space-y-1">
               {navigationLinks.map((item) => {
                 const active = isActive(item.href);
@@ -248,7 +232,7 @@ export function SiteHeader({
             <div className="mt-4 space-y-1 border-t border-border pt-4">
               {user ? (
                 <>
-                  <p className="px-4 pb-1 text-xs font-semibold text-muted">
+                  <p className="wrap-anywhere px-4 pb-1 text-xs font-semibold text-muted">
                     Signed in as {user.name}
                   </p>
                   <Link
@@ -271,13 +255,18 @@ export function SiteHeader({
                   )}
                   <button
                     type="button"
-                    disabled={isSigningOut}
+                    disabled={signingOut}
                     onClick={handleSignOut}
                     className="flex min-h-[44px] w-full items-center gap-2.5 rounded-lg px-4 py-2 text-left text-sm font-semibold text-chilli hover:bg-cream-deep/70 disabled:opacity-60"
                   >
                     <LogOut className="h-4 w-4" aria-hidden="true" />
-                    <span>{isSigningOut ? 'Signing out...' : 'Sign out'}</span>
+                    <span>{signingOut ? 'Signing out...' : 'Sign out'}</span>
                   </button>
+                  {signOutError && (
+                    <p role="alert" className="px-4 text-sm text-chilli">
+                      {signOutError}
+                    </p>
+                  )}
                 </>
               ) : (
                 <div className="grid grid-cols-2 gap-2 px-1">
@@ -321,11 +310,11 @@ export function SiteHeader({
               </a>
             )}
             <a
-              href={`tel:${businessConfig.phoneE164}`}
+              href={`tel:${phoneE164}`}
               className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg border border-border bg-warm-white px-4 py-2 text-sm font-semibold text-charcoal hover:bg-cream-deep"
             >
               <Phone className="h-4 w-4 text-chilli" aria-hidden="true" />
-              <span>Call {businessConfig.phoneDisplay}</span>
+              <span>Call {phoneDisplay}</span>
             </a>
           </div>
         </div>

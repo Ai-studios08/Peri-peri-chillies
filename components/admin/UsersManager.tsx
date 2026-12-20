@@ -93,6 +93,7 @@ export function UsersManager({
       setPending(null);
     } catch {
       setFeedback({ kind: 'err', text: 'Network error while updating user.' });
+      setPending(null);
     } finally {
       setBusy(false);
     }
@@ -118,10 +119,10 @@ export function UsersManager({
         />
       </div>
 
-      <nav aria-label="Account pages" className="flex items-center gap-4 text-sm font-bold">
-        {page > 1 && <button className="min-h-11" disabled={loading} onClick={() => setPage(page - 1)}>Previous</button>}
+      <nav aria-label="Account pages" className="flex flex-wrap items-center gap-4 text-sm font-bold">
+        {page > 1 && <button className="min-h-11 rounded-lg border border-border bg-warm-white px-3" disabled={loading} onClick={() => setPage(page - 1)}>Previous</button>}
         <span role="status">{loading ? 'Loading…' : users.length ? 'Page ' + page : 'No matching accounts'}</span>
-        {more && <button className="min-h-11" disabled={loading} onClick={() => { setRequested(true); setPage(page + 1); }}>Next</button>}
+        {more && <button className="min-h-11 rounded-lg border border-border bg-warm-white px-3" disabled={loading} onClick={() => { setRequested(true); setPage(page + 1); }}>Next</button>}
       </nav>
 
       {feedback && (
@@ -204,7 +205,7 @@ export function UsersManager({
                     <div className="flex flex-wrap items-center gap-2">
                       <select
                         aria-label={`Set role for ${user.email}`}
-                        disabled={isSelf}
+                        disabled={isSelf || loading || busy}
                         value={user.role}
                         onChange={(e) => {
                           const selectedRole = e.target.value as AccountRole;
@@ -227,7 +228,7 @@ export function UsersManager({
 
                       <button
                         type="button"
-                        disabled={isSelf}
+                        disabled={isSelf || loading || busy}
                         onClick={() =>
                           setPending({
                             user,

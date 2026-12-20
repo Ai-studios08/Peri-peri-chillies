@@ -30,10 +30,10 @@ export function FloatingWhatsApp({
       target="_blank"
       rel="noopener noreferrer"
       aria-label="Chat with Perii Chillies on WhatsApp (does not save a booking)"
-      className="fixed right-6 bottom-6 z-30 hidden min-h-[48px] items-center gap-2.5 rounded-full bg-whatsapp px-4 py-3 text-sm font-semibold text-warm-white shadow-lg transition hover:bg-whatsapp-dark focus-visible:outline-charcoal md:inline-flex"
+      className="fixed right-3 bottom-4 z-30 hidden size-12 items-center justify-center rounded-full bg-whatsapp text-sm font-semibold text-warm-white shadow-lg transition hover:bg-whatsapp-dark focus-visible:outline-charcoal md:inline-flex"
     >
       <MessageCircle className="h-5 w-5 shrink-0" aria-hidden="true" />
-      <span>WhatsApp</span>
+      <span className="sr-only">WhatsApp</span>
     </a>
   );
 }

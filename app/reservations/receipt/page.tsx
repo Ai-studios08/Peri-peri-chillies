@@ -54,8 +54,8 @@ export default async function GuestReceiptPage() {
   }
 
   return (
-    <div className="py-10 sm:py-14">
-      <div className="mx-auto max-w-[1240px] px-4 sm:px-6 lg:px-10">
+    <div className="page-space">
+      <div className="site-shell">
         <GuestReceiptView
           initialData={{ reservation, whatsappUrl, message }}
           phoneDisplay={settings.phoneDisplay}

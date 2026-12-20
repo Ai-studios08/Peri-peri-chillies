@@ -27,9 +27,9 @@ export function GalleryManager({
   const [assets, setAssets] = useState(initialAssets);
   const [modalOpen, setModalOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
-  const [form, setForm] = useState({
-    assetId: initialAssets[0]?.id || '',
-    src: initialAssets[0]?.derivativePath || '',
+  const blankPhoto = {
+    assetId: '',
+    src: '',
     alt: '',
     caption: '',
     category: 'Food' as Exclude<GalleryCategory, 'All'>,
@@ -37,7 +37,8 @@ export function GalleryManager({
     sourceStatus: 'draft' as GallerySourceStatus,
     featuredOnHome: false,
     sortOrder: '100',
-  });
+  };
+  const [form, setForm] = useState(blankPhoto);
   const [uploadFile, setUploadFile] = useState<File | null>(null);
   const [uploadAlt, setUploadAlt] = useState('');
   const [uploadCredit, setUploadCredit] = useState('');
@@ -52,7 +53,8 @@ export function GalleryManager({
     setSaving(true);
     setFeedback(null);
     try {
-      const fd = new FormData(e.currentTarget);
+      const uploadForm = e.currentTarget;
+      const fd = new FormData(uploadForm);
       fd.set('file', uploadFile);
       fd.set('altText', uploadAlt);
       fd.set('sourceCredit', uploadCredit);
@@ -63,10 +65,13 @@ export function GalleryManager({
         return;
       }
       setAssets((prev) => [data.item, ...prev]);
+      uploadForm.reset();
       setUploadFile(null);
       setUploadAlt('');
       setUploadCredit('');
       setFeedback({ kind: 'ok', text: `Uploaded draft asset "${data.item.originalFilename}". Approve below when ready.` });
+    } catch {
+      setFeedback({ kind: 'err', text: 'Could not confirm this upload. Refresh the library before retrying.' });
     } finally {
       setSaving(false);
     }
@@ -115,6 +120,8 @@ export function GalleryManager({
       }
       setModalOpen(false);
       setFeedback({ kind: 'ok', text: 'Gallery entry saved.' });
+    } catch {
+      setModalError('Could not confirm the change. Check the gallery before retrying.');
     } finally {
       setSaving(false);
     }
@@ -135,23 +142,41 @@ export function GalleryManager({
         <p className="text-xs text-muted">
           Originals stay private. AVIF and WebP copies have metadata removed. Review rights and the preview before approval. Maximum 5 MiB and 25 MP.
         </p>
-        <form onSubmit={handleUploadAsset} className="grid grid-cols-1 gap-3 sm:grid-cols-4 [&>*]:min-w-0">
-          <select name="sourceKind" aria-label="Image source" className="min-h-11 rounded-lg border border-border px-3">
-            <option value="unverified">Source unverified</option>
-            <option value="photo">Original photograph</option>
-            <option value="illustration">Illustration or generated</option>
-          </select>
-          <input name="providerModel" placeholder="Provider and model, if generated" className="min-h-11 rounded-lg border border-border px-3" />
-          <input name="rightsNote" placeholder="Permission and usage terms" className="min-h-11 rounded-lg border border-border px-3 sm:col-span-2" />
-          <input type="file" aria-label="Choose image to upload" accept="image/jpeg,image/png,image/webp,image/avif" required onChange={(e) => setUploadFile(e.target.files?.[0] ?? null)} className="text-xs sm:col-span-2" />
-          <input required placeholder="Alt text (5+ chars)" value={uploadAlt} onChange={(e) => setUploadAlt(e.target.value)} className="min-h-[40px] rounded-lg border border-border px-3 text-sm" />
-          <input required placeholder="Source / photographer credit" value={uploadCredit} onChange={(e) => setUploadCredit(e.target.value)} className="min-h-[40px] rounded-lg border border-border px-3 text-sm" />
+        <form onSubmit={handleUploadAsset} className="grid grid-cols-1 items-end gap-3 sm:grid-cols-2 xl:grid-cols-4">
+          <label className="admin-field">
+            Image source
+            <select name="sourceKind" aria-label="Image source" className="min-h-11 rounded-lg border border-border px-3">
+              <option value="unverified">Source unverified</option>
+              <option value="photo">Original photograph</option>
+              <option value="illustration">Illustration or generated</option>
+            </select>
+          </label>
+          <label className="admin-field">
+            Provider and model (if generated)
+            <input name="providerModel" placeholder="Optional" className="min-h-11 rounded-lg border border-border px-3" />
+          </label>
+          <label className="admin-field sm:col-span-2">
+            Permission and usage terms
+            <input name="rightsNote" className="min-h-11 rounded-lg border border-border px-3" />
+          </label>
+          <label className="admin-field sm:col-span-2">
+            Image file
+            <input type="file" aria-label="Choose image to upload" accept="image/jpeg,image/png,image/webp,image/avif" required onChange={(e) => setUploadFile(e.target.files?.[0] ?? null)} className="min-h-11 rounded-lg border border-border p-2 text-xs" />
+          </label>
+          <label className="admin-field">
+            Alt text
+            <input required placeholder="Alt text (5+ chars)" value={uploadAlt} onChange={(e) => setUploadAlt(e.target.value)} className="min-h-[40px] rounded-lg border border-border px-3 text-sm" />
+          </label>
+          <label className="admin-field">
+            Photographer or source
+            <input required value={uploadCredit} onChange={(e) => setUploadCredit(e.target.value)} className="min-h-[40px] rounded-lg border border-border px-3 text-sm" />
+          </label>
           <button type="submit" disabled={saving} className="inline-flex min-h-[40px] items-center justify-center gap-2 rounded-lg bg-charcoal px-4 text-xs font-bold text-warm-white sm:w-fit">
             <Upload className="h-3.5 w-3.5" aria-hidden="true" /> Upload draft
           </button>
         </form>
 
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4 [&>*]:min-w-0">
+        <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,14rem),1fr))] gap-4">
           {assets.map((asset) => (
             <div key={asset.id} className="rounded-xl border border-border bg-cream/40 p-3 text-xs">
               <Image unoptimized src={'/api/media/' + asset.id + (asset.width >= 240 ? '?w=240' : '')} width={asset.width} height={asset.height} alt={asset.altText} className="mb-2 h-28 w-full rounded-lg object-contain" />
@@ -206,12 +231,13 @@ export function GalleryManager({
       </section>
 
       {/* Gallery placements */}
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 className="font-display text-xl font-bold text-charcoal">Gallery placements</h2>
         <button
           type="button"
           onClick={() => {
             setEditingId(null);
+            setForm(blankPhoto);
             setModalError(null);
             setModalOpen(true);
           }}
@@ -221,7 +247,7 @@ export function GalleryManager({
         </button>
       </div>
 
-      <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+      <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,17rem),1fr))] gap-5">
         {items.map((photo) => (
           <article key={photo.id} className="flex flex-col overflow-hidden rounded-2xl border border-border bg-warm-white">
             <div className="relative aspect-[4/3] bg-cream-deep">
@@ -264,24 +290,39 @@ export function GalleryManager({
       <AdminModal open={modalOpen} title={editingId ? 'Edit Gallery Photo' : 'Add Gallery Photo'} onClose={() => setModalOpen(false)}>
         <form onSubmit={handleSaveGallery} className="space-y-4">
           {modalError && <p role="alert" className="rounded-xl border border-chilli/30 bg-chilli/5 px-3 py-2 text-sm text-chilli">{modalError}</p>}
-          <select value={form.assetId} onChange={(e) => {
-            const asset = assets.find((a) => a.id === e.target.value);
-            setForm((f) => ({ ...f, assetId: asset?.id || '', src: asset?.derivativePath || f.src, alt: f.alt || asset?.altText || '' }));
-          }} className="min-h-[42px] w-full rounded-xl border border-border px-3 text-sm">
-            <option value="">Choose library asset...</option>
-            {assets.map((a) => <option key={a.id} value={a.id}>{a.originalFilename} ({a.approvalStatus})</option>)}
-          </select>
-          <select value={form.category} onChange={(e) => setForm((f) => ({ ...f, category: e.target.value as Exclude<GalleryCategory, 'All'> }))} className="min-h-[42px] w-full rounded-xl border border-border px-3 text-sm">
-            {GALLERY_CATS.map((c) => <option key={c} value={c}>{c}</option>)}
-          </select>
-          <input required placeholder="Caption" value={form.caption} onChange={(e) => setForm((f) => ({ ...f, caption: e.target.value }))} className="min-h-[42px] w-full rounded-xl border border-border px-3 text-sm" />
-          <input required placeholder="Alt text" value={form.alt} onChange={(e) => setForm((f) => ({ ...f, alt: e.target.value }))} className="min-h-[42px] w-full rounded-xl border border-border px-3 text-sm" />
-          <select value={form.sourceStatus} onChange={(e) => setForm((f) => ({ ...f, sourceStatus: e.target.value as GallerySourceStatus }))} className="min-h-[42px] w-full rounded-xl border border-border px-3 text-sm">
-            <option value="draft">Draft (hidden from public)</option>
-            <option value="owner-approved">Owner Approved (published)</option>
-          </select>
+          <label className="admin-field">
+            Library image
+            <select required value={form.assetId} onChange={(e) => {
+              const asset = assets.find((a) => a.id === e.target.value);
+              setForm((f) => ({ ...f, assetId: asset?.id || '', src: asset?.derivativePath || '', alt: asset?.altText || '' }));
+            }} className="min-h-[42px] w-full rounded-xl border border-border px-3 text-sm">
+              <option value="">Choose library asset...</option>
+              {assets.map((a) => <option key={a.id} value={a.id}>{a.originalFilename} ({a.approvalStatus})</option>)}
+            </select>
+          </label>
+          <label className="admin-field">
+            Category
+            <select value={form.category} onChange={(e) => setForm((f) => ({ ...f, category: e.target.value as Exclude<GalleryCategory, 'All'> }))} className="min-h-[42px] w-full rounded-xl border border-border px-3 text-sm">
+              {GALLERY_CATS.map((c) => <option key={c} value={c}>{c}</option>)}
+            </select>
+          </label>
+          <label className="admin-field">
+            Caption
+            <input required placeholder="Caption" value={form.caption} onChange={(e) => setForm((f) => ({ ...f, caption: e.target.value }))} className="min-h-[42px] w-full rounded-xl border border-border px-3 text-sm" />
+          </label>
+          <label className="admin-field">
+            Alt text
+            <input required placeholder="Alt text" value={form.alt} onChange={(e) => setForm((f) => ({ ...f, alt: e.target.value }))} className="min-h-[42px] w-full rounded-xl border border-border px-3 text-sm" />
+          </label>
+          <label className="admin-field">
+            Publication status
+            <select value={form.sourceStatus} onChange={(e) => setForm((f) => ({ ...f, sourceStatus: e.target.value as GallerySourceStatus }))} className="min-h-[42px] w-full rounded-xl border border-border px-3 text-sm">
+              <option value="draft">Draft (hidden from public)</option>
+              <option value="owner-approved">Owner Approved (published)</option>
+            </select>
+          </label>
           <label className="inline-flex items-center gap-2 text-sm"><input type="checkbox" checked={form.featuredOnHome} onChange={(e) => setForm((f) => ({ ...f, featuredOnHome: e.target.checked }))} className="h-4 w-4 accent-chilli" /> Feature on homepage</label>
-          <div className="flex justify-end gap-2">
+          <div className="flex flex-wrap justify-end gap-2">
             <button type="button" onClick={() => setModalOpen(false)} className="min-h-[42px] rounded-xl border border-border bg-cream px-4 text-sm font-semibold">Cancel</button>
             <button type="submit" disabled={saving} className="inline-flex min-h-[42px] items-center gap-2 rounded-xl bg-chilli px-5 text-sm font-bold text-warm-white">
               {saving && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />} Save Photo
@@ -290,11 +331,20 @@ export function GalleryManager({
         </form>
       </AdminModal>
 
-      <ConfirmDialog open={deleteTarget !== null} title="Delete gallery photo?" description={deleteTarget ? `Remove "${deleteTarget.caption}"?` : ''} confirmLabel="Delete photo" onConfirm={async () => {
-        if (!deleteTarget) return;
-        const res = await fetch(`/api/admin/gallery/${deleteTarget.id}`, { method: 'DELETE' });
-        if (res.ok) setItems((prev) => prev.filter((p) => p.id !== deleteTarget.id));
-        setDeleteTarget(null);
+      <ConfirmDialog open={deleteTarget !== null} title="Delete gallery photo?" description={deleteTarget ? `Remove "${deleteTarget.caption}"?` : ''} confirmLabel="Delete photo" busy={saving} onConfirm={async () => {
+        if (!deleteTarget || saving) return;
+        setSaving(true);
+        try {
+          const res = await fetch(`/api/admin/gallery/${deleteTarget.id}`, { method: 'DELETE' });
+          if (!res.ok) throw new Error();
+          setItems((prev) => prev.filter((p) => p.id !== deleteTarget.id));
+          setFeedback({ kind: 'ok', text: 'Gallery entry removed.' });
+        } catch {
+          setFeedback({ kind: 'err', text: 'Could not confirm deletion. Check the gallery before retrying.' });
+        } finally {
+          setDeleteTarget(null);
+          setSaving(false);
+        }
       }} onCancel={() => setDeleteTarget(null)} />
     </div>
   );

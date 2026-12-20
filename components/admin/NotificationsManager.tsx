@@ -31,6 +31,8 @@ export function NotificationsManager({
       } else {
         setMsg(data.error || 'Could not process outbox.');
       }
+    } catch {
+      setMsg('Could not confirm the batch result. Refresh the outbox before trying again.');
     } finally {
       setBusy(false);
     }
@@ -38,17 +40,22 @@ export function NotificationsManager({
 
   const retryOne = async (id: string) => {
     setBusy(true);
+    setMsg(null);
     try {
       const res = await fetch('/api/admin/notifications', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action: 'retry', id }),
       });
-      if (res.ok) {
-        const listRes = await fetch('/api/admin/notifications', { cache: 'no-store' });
-        const data = await listRes.json();
-        if (data.items) setItems(data.items);
+      const data = await res.json();
+      if (!res.ok || !data.item) {
+        setMsg(data.error || 'Could not queue this email.');
+        return;
       }
+      setItems(current => current.map(item => item.id === id ? data.item : item));
+      setMsg('Email queued for another attempt.');
+    } catch {
+      setMsg('Could not confirm the retry. Refresh the outbox before trying again.');
     } finally {
       setBusy(false);
     }
@@ -110,6 +117,7 @@ export function NotificationsManager({
                     {item.status === 'failed' && (
                       <button
                         type="button"
+                        disabled={busy}
                         onClick={() => retryOne(item.id)}
                         className="inline-flex min-h-[36px] items-center gap-1 rounded-lg border border-border bg-cream px-2.5 text-xs font-semibold"
                       >

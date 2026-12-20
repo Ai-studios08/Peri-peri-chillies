@@ -2,7 +2,10 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { NextRequest } from 'next/server';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { GET as getPublicAvailability } from '@/app/api/availability/route';
+import { addDaysKolkata, getTodayKolkataDateString } from '@/lib/date-time';
 import { closeDbForTests, getDb } from '@/lib/db';
 import { runMigrations } from '../db/migrate.mjs';
 import { bootstrapDatabase } from '../db/seed.mjs';
@@ -106,6 +109,53 @@ describe('Live reservation engine release gates', () => {
     now: new Date('2026-12-20T10:00:00+05:30'),
   } as const;
   const operator = { actorUserId: 'admin-1', actorRole: 'admin', now: sample.now } as const;
+
+  it('defaults the public calendar to online and honours a WhatsApp query', async () => {
+    enableInventoryWithTables();
+    const date = addDaysKolkata(getTodayKolkataDateString(), 1);
+    const url = `http://localhost/api/availability?date=${date}&guests=4`;
+    const online = await getPublicAvailability(new NextRequest(url));
+    const whatsapp = await getPublicAvailability(new NextRequest(`${url}&sourceChannel=whatsapp`));
+    expect(await online.json()).toMatchObject({ bookingMode: 'instant', instantConfirmationAvailable: true });
+    expect(await whatsapp.json()).toMatchObject({ bookingMode: 'request_only', instantConfirmationAvailable: false });
+  });
+
+  it('matches the WhatsApp calendar to the pending request and seat-hold rules', () => {
+    enableInventoryWithTables();
+    const request = { ...sample, sourceChannel: 'whatsapp', guests: 7 } as const;
+    const grid = getAvailability(request);
+    expect(grid.bookingMode).toBe('request_only');
+    expect(grid.instantConfirmationAvailable).toBe(false);
+    expect(grid.slots.find(s => s.time === sample.time)?.mode).toBe('request');
+
+    createReservationAtomically({ ...sample, guests: 7 });
+    const slot = () => getAvailability(request).slots.find(s => s.time === sample.time);
+    expect(slot()?.mode).toBe('request');
+    expect(createReservationAtomically(request).reservation.status).toBe('pending');
+    getDb().exec('UPDATE booking_policies SET pending_consumes_inventory = 1');
+    expect(slot()?.mode).toBe('none');
+    expect(() => createReservationAtomically(request)).toThrow(BookingError);
+  });
+
+  it('keeps suggestions and the next day grid consistent for custom arrangements and private events', () => {
+    enableInventoryWithTables();
+    getDb().exec('UPDATE booking_policies SET allow_celebration_instant = 1');
+    const nextDate = '2026-12-23';
+    createServiceException({ exceptionDate: sample.date, kind: 'holiday', reason: 'Closed', actorUserId: 'admin-1' });
+    createServiceException({
+      exceptionDate: nextDate, kind: 'private_event', reason: 'Event', actorUserId: 'admin-1',
+      startLocal: '09:00', endLocal: '10:00',
+    });
+    createReservationAtomically({ ...sample, date: nextDate, time: '10:00', guests: 7 });
+    const party = { ...sample, kind: 'celebration', guests: 7, hasCustomArrangements: true } as const;
+    const alternatives = getAvailability(party).alternatives;
+    const tomorrow = getAvailability({ ...party, date: nextDate });
+    expect(alternatives[0]).toMatchObject({ date: nextDate, time: '10:00' });
+    expect(alternatives.map(s => s.time)).toEqual(
+      tomorrow.slots.filter(s => s.mode === 'request').slice(0, 4).map(s => s.time),
+    );
+    expect(getAvailability({ ...party, hasCustomArrangements: false }).alternatives[0].time).toBe('12:00');
+  });
 
   it('replays staff entries once and rejects changes to a retry', () => {
     enableInventoryWithTables();
@@ -580,8 +630,8 @@ describe('Live reservation engine release gates', () => {
 
     // Delayed email worker sends cancellation ONLY (stale confirmation was cancelled!)
     const sentSubjects: string[] = [];
+    // The outbox records wall-clock times, independently of the simulated visit date.
     const batch = await processOutboxBatch({
-      now: new Date(now.getTime() + 1000),
       provider: async (mail) => {
         sentSubjects.push(mail.subject);
         return { ok: true, provider: 'fake' };

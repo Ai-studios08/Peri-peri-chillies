@@ -137,7 +137,7 @@ export function FaqsManager({ initialItems }: { initialItems: AdminFaqItem[] }) 
         </p>
       )}
 
-      <div className="space-y-3">
+      <div className="grid grid-cols-1 gap-4 2xl:grid-cols-2">
         {items.map((faq) => (
           <article
             key={faq.id}
@@ -159,7 +159,7 @@ export function FaqsManager({ initialItems }: { initialItems: AdminFaqItem[] }) 
               <h2 className="font-display mt-2 text-base font-bold text-charcoal">
                 {faq.question}
               </h2>
-              <p className="mt-1 text-sm text-muted">{faq.answer}</p>
+              <p className="mt-1 max-w-[80ch] text-sm text-muted">{faq.answer}</p>
             </div>
             <div className="flex shrink-0 gap-2">
               <button
@@ -253,7 +253,7 @@ export function FaqsManager({ initialItems }: { initialItems: AdminFaqItem[] }) 
                   <span>Published on /contact</span>
                 </label>
               </div>
-              <div className="flex justify-end gap-2.5 border-t border-border pt-4">
+              <div className="flex flex-wrap justify-end gap-2.5 border-t border-border pt-4">
                 <button
                   type="button"
                   onClick={() => setModalOpen(false)}

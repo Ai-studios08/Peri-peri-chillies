@@ -6,6 +6,7 @@ import {
   deleteDiningTable,
   deleteServiceException,
   deleteTableCombination,
+  TableBookingConflict,
 } from '@/lib/booking/inventory';
 
 export async function DELETE(
@@ -19,11 +20,20 @@ export async function DELETE(
   if (!auth.ok) return auth.response;
 
   const { id } = await context.params;
-  const kind = req.nextUrl.searchParams.get('type') || 'table';
+  const kind = req.nextUrl.searchParams.get('type') ?? 'table';
 
   if (kind === 'combination') {
-    const deleted = deleteTableCombination(id);
-    if (!deleted) return NextResponse.json({ error: 'Combination not found.' }, { status: 404 });
+    try {
+      if (!deleteTableCombination(id)) {
+        return NextResponse.json({ error: 'Combination not found.' }, { status: 404 });
+      }
+    } catch (err) {
+      if (!(err instanceof TableBookingConflict)) throw err;
+      return NextResponse.json(
+        { error: err.message, code: 'affected_bookings', affected: err.affected },
+        { status: 409 },
+      );
+    }
     recordAuditEvent({
       actorUserId: auth.session.user.id,
       actorEmail: auth.session.user.email,
@@ -49,11 +59,14 @@ export async function DELETE(
     return NextResponse.json({ ok: true });
   }
 
+  if (kind !== 'table') {
+    return NextResponse.json({ error: 'Unsupported entity type.' }, { status: 400 });
+  }
   const res = deleteDiningTable(id);
   if (!res.ok) {
     if (res.code === 'in_use') {
       return NextResponse.json(
-        { error: 'Cannot delete a table with active confirmed bookings. Disable it after resolving bookings.' },
+        { error: 'This table is linked to bookings, a combination or a schedule exception. Disable it to keep those records.' },
         { status: 409 },
       );
     }

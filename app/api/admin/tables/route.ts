@@ -10,6 +10,7 @@ import {
   listServiceExceptions,
   listServiceHours,
   listTableCombinations,
+  TableBookingConflict,
   upsertDiningTable,
   upsertTableCombination,
 } from '@/lib/booking/inventory';
@@ -66,28 +67,6 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ error: 'Invalid table capacity range.' }, { status: 400 });
       }
 
-      // If taking an existing table out of service, check confirmed bookings first
-      if (id && !isActive && !body.acknowledgeAffected) {
-        const affected = findAffectedConfirmedBookings({ tableId: id });
-        if (affected.length > 0) {
-          return NextResponse.json(
-            {
-              error: `${affected.length} confirmed booking(s) currently occupy this table. Review and resolve them before disabling.`,
-              code: 'affected_bookings',
-              affected: affected.map((b) => ({
-                id: b.id,
-                referenceCode: b.referenceCode,
-                name: b.name,
-                date: b.reservationDate,
-                timeLabel: b.arrivalTimeLabel,
-                guests: b.guests,
-              })),
-            },
-            { status: 409 },
-          );
-        }
-      }
-
       const table = upsertDiningTable({
         id,
         code,
@@ -96,6 +75,7 @@ export async function POST(req: NextRequest) {
         maxCapacity,
         seatingArea,
         isActive,
+        acknowledgeAffected: body.acknowledgeAffected === true,
         outOfServiceReason: typeof body.outOfServiceReason === 'string' ? body.outOfServiceReason : null,
         sortOrder: Number.isSafeInteger(Number(body.sortOrder)) ? Number(body.sortOrder) : 100,
       });
@@ -231,6 +211,12 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json({ error: 'Unsupported entity type.' }, { status: 400 });
   } catch (err) {
+    if (err instanceof TableBookingConflict) {
+      return NextResponse.json(
+        { error: err.message, code: 'affected_bookings', affected: err.affected },
+        { status: 409 },
+      );
+    }
     const msg = err instanceof Error ? err.message : 'Could not save resource.';
     if (/UNIQUE constraint/i.test(msg)) {
       return NextResponse.json(

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useId, useRef } from 'react';
 import { AlertTriangle, X } from 'lucide-react';
 
 interface ConfirmDialogProps {
@@ -26,6 +26,7 @@ export function ConfirmDialog({
   onConfirm,
   onCancel,
 }: ConfirmDialogProps) {
+  const headingId = useId();
   const ref = useRef<HTMLDialogElement>(null);
 
   useEffect(() => {
@@ -51,14 +52,15 @@ export function ConfirmDialog({
   return (
     <dialog
       ref={ref}
-      aria-labelledby="confirm-dialog-title"
-      className="cafe-dialog w-full max-w-[440px]"
+      aria-labelledby={headingId}
+      className="cafe-dialog w-[440px]"
+      onCancel={(event) => { if (busy) event.preventDefault(); }}
     >
-      <div className="rounded-2xl border border-border bg-warm-white p-6 text-charcoal shadow-2xl">
+      <div className="max-h-[90dvh] overflow-y-auto overscroll-contain rounded-2xl border border-border bg-warm-white p-4 text-charcoal shadow-2xl sm:p-6">
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-start gap-3">
             <span
-              className={`inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${
+              className={`hidden h-10 w-10 shrink-0 items-center justify-center rounded-xl sm:inline-flex ${
                 danger ? 'bg-chilli/10 text-chilli' : 'bg-cream-deep text-coffee'
               }`}
             >
@@ -66,7 +68,7 @@ export function ConfirmDialog({
             </span>
             <div>
               <h2
-                id="confirm-dialog-title"
+                id={headingId}
                 className="font-display text-lg font-bold text-charcoal"
               >
                 {title}
@@ -80,14 +82,15 @@ export function ConfirmDialog({
           <button
             type="button"
             onClick={onCancel}
+            disabled={busy}
             aria-label="Close confirmation dialog"
-            className="inline-flex min-h-[38px] min-w-[38px] shrink-0 items-center justify-center rounded-lg text-muted hover:bg-cream-deep hover:text-charcoal"
+            className="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-lg text-muted hover:bg-cream-deep hover:text-charcoal"
           >
             <X className="h-4 w-4" aria-hidden="true" />
           </button>
         </div>
 
-        <div className="mt-6 flex flex-wrap justify-end gap-2.5">
+        <div className="mt-6 flex flex-col-reverse gap-2.5 sm:flex-row sm:flex-wrap sm:justify-end">
           <button
             type="button"
             onClick={onCancel}

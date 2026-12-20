@@ -45,24 +45,24 @@ export default async function ReservationPage({
   });
 
   return (
-    <div className="py-8 sm:py-12">
-      <div className="mx-auto max-w-[1240px] px-4 sm:px-6 lg:px-10">
-        <div className="grid items-start gap-8 lg:grid-cols-12 lg:gap-10">
-          <div className="space-y-6 lg:col-span-5">
+    <div className="page-space">
+      <div className="site-shell">
+        <div className="layout-gap grid grid-cols-1 items-start lg:grid-cols-12">
+          <div className="min-w-0 space-y-5 lg:col-span-5 lg:space-y-6">
             <header>
               <p className="text-xs font-bold tracking-[0.16em] text-chilli uppercase">
                 Online & WhatsApp Bookings
               </p>
-              <h1 className="font-display mt-2 text-4xl font-extrabold tracking-tight text-charcoal sm:text-5xl">
+              <h1 className="font-display mt-2 text-4xl font-extrabold tracking-tight text-charcoal sm:text-5xl xl:text-6xl">
                 Your table awaits.
               </h1>
-              <p className="mt-3 text-base leading-relaxed text-muted">
+              <p className="mt-3 max-w-[56ch] text-base leading-relaxed text-muted xl:text-lg">
                 Choose a time in Lucknow. We’ll show whether your table is confirmed or needs a reply.
               </p>
             </header>
 
             <div className="hidden overflow-hidden rounded-2xl border border-border bg-warm-white shadow-sm lg:block">
-              <EditorialPhoto surface="hero" className="aspect-[16/10] w-full object-cover" sizes="(min-width: 1240px) 460px, 40vw" />
+              <EditorialPhoto surface="hero" className="aspect-[16/10] max-h-[34rem] w-full object-cover" sizes="(min-width: 1024px) 38vw, 1px" />
             </div>
 
             <ul className="hidden space-y-3 rounded-2xl border border-border bg-warm-white p-5 text-sm text-charcoal lg:block">
@@ -83,7 +83,7 @@ export default async function ReservationPage({
             </ul>
           </div>
 
-          <div className="lg:col-span-7">
+          <div className="min-w-0 lg:col-span-7">
             <ReservationForm
               initialOccasion={initialOccasion}
               initialUser={initialUser}

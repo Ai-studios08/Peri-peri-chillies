@@ -14,6 +14,7 @@ export async function GET(req: NextRequest) {
   const dateParam = sp.get('date') || getTodayKolkataDateString();
   const guestsParam = sp.get('guests') || '2';
   const kind = sp.get('kind') === 'celebration' ? 'celebration' : 'reservation';
+  const sourceChannel = sp.get('sourceChannel') === 'whatsapp' ? 'whatsapp' : 'online';
   const seating = sp.get('seating') || 'No Preference';
   const hasCustomArrangements = sp.get('hasArrangements') === 'true';
 
@@ -36,6 +37,7 @@ export async function GET(req: NextRequest) {
       date: dateParam,
       guests,
       kind,
+      sourceChannel,
       seating,
       hasCustomArrangements,
     });
