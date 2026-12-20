@@ -41,26 +41,26 @@ export default async function CelebrationsPage() {
   });
 
   return (
-    <div className="py-10 sm:py-14">
-      <div className="mx-auto max-w-[1240px] space-y-10 px-4 sm:px-6 lg:px-10">
-        <header className="grid items-center gap-8 lg:grid-cols-12">
-          <div className="lg:col-span-6">
+    <div className="site-shell page-space space-y-[var(--layout-gap)]">
+      <div className="layout-gap grid items-start lg:grid-cols-12">
+        <header className="space-y-5 lg:col-span-5">
+          <div className="max-w-[60ch]">
             <p className="text-xs font-bold tracking-[0.16em] text-chilli uppercase">
               Group Gatherings
             </p>
-            <h1 className="font-display mt-2 text-4xl font-extrabold tracking-tight text-charcoal sm:text-5xl">
+            <h1 className="page-title mt-2">
               Good times deserve good food.
             </h1>
             <p className="mt-3 text-base leading-relaxed text-muted sm:text-lg">
               Enquire online or via WhatsApp for birthdays, kitty parties, anniversaries, and casual reunions. Check your receipt for confirmation or next steps.
             </p>
           </div>
-          <div className="overflow-hidden rounded-2xl border border-border bg-warm-white shadow-md lg:col-span-6">
-            <EditorialPhoto surface="celebrations" className="aspect-[16/10] w-full object-cover" priority />
+          <div className="overflow-hidden rounded-2xl border border-border bg-warm-white shadow-md">
+            <EditorialPhoto surface="celebrations" className="aspect-[16/9] max-h-[35svh] w-full object-cover lg:aspect-[3/2] lg:max-h-none" sizes="(min-width: 1024px) 38vw, 93vw" priority />
           </div>
         </header>
 
-        <section className="mx-auto max-w-[760px]">
+        <section className="min-w-0 lg:col-span-7">
           <h2 className="font-display mb-4 text-2xl font-extrabold text-charcoal">
             Send a celebration enquiry
           </h2>
@@ -77,25 +77,25 @@ export default async function CelebrationsPage() {
             }}
           />
         </section>
+      </div>
 
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          {OCCASION_CARDS.map((card) => {
-            const Icon = card.icon;
-            return (
-              <div key={card.slug} className="rounded-2xl border border-border bg-warm-white p-5">
-                <Icon className="h-5 w-5 text-chilli" aria-hidden="true" />
-                <h2 className="font-display mt-3 text-lg font-bold text-charcoal">{card.title}</h2>
-                <p className="mt-1 text-sm text-muted">{card.desc}</p>
-                <Link
-                  href={`/reservation?occasion=${card.slug}`}
-                  className="mt-3 inline-block text-xs font-bold text-chilli hover:underline"
-                >
-                  Open in table booking →
-                </Link>
-              </div>
-            );
-          })}
-        </div>
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        {OCCASION_CARDS.map((card) => {
+          const Icon = card.icon;
+          return (
+            <div key={card.slug} className="flex flex-col items-start rounded-2xl border border-border bg-warm-white p-5">
+              <Icon className="h-5 w-5 text-chilli" aria-hidden="true" />
+              <h2 className="font-display mt-3 text-lg font-bold text-charcoal">{card.title}</h2>
+              <p className="mt-1 flex-1 text-sm text-muted">{card.desc}</p>
+              <Link
+                href={`/reservation?occasion=${card.slug}`}
+                className="mt-2 inline-flex min-h-11 items-center text-sm font-bold text-chilli hover:underline"
+              >
+                Open in table booking →
+              </Link>
+            </div>
+          );
+        })}
       </div>
     </div>
   );

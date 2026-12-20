@@ -2,7 +2,8 @@
 
 import React, { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
-import { usePathname, useRouter } from 'next/navigation';
+import { useSignOut } from '@/components/auth/useSignOut';
+import { usePathname } from 'next/navigation';
 import {
   BellRing,
   CalendarCheck,
@@ -43,10 +44,9 @@ interface AdminShellProps {
 
 export function AdminShell({ adminName, adminEmail, role, children }: AdminShellProps) {
   const pathname = usePathname();
-  const router = useRouter();
   const drawerRef = useRef<HTMLDialogElement>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
-  const [signingOut, setSigningOut] = useState(false);
+  const { signingOut, signOutError, handleSignOut } = useSignOut('/login');
 
   const navItems = role === 'admin' ? ALL_NAV : ALL_NAV.filter((i) => !i.adminOnly);
 
@@ -74,21 +74,13 @@ export function AdminShell({ adminName, adminEmail, role, children }: AdminShell
   useEffect(() => {
     const dialog = drawerRef.current;
     if (!dialog) return;
-    const onClose = () => setDrawerOpen(false);
-    dialog.addEventListener('close', onClose);
-    return () => dialog.removeEventListener('close', onClose);
+    const desktop = window.matchMedia('(min-width: 64rem)');
+    const closeOnDesktop = () => {
+      if (desktop.matches && dialog.open) dialog.close();
+    };
+    desktop.addEventListener('change', closeOnDesktop);
+    return () => desktop.removeEventListener('change', closeOnDesktop);
   }, []);
-
-  const handleSignOut = async () => {
-    setSigningOut(true);
-    try {
-      await fetch('/api/auth/logout', { method: 'POST' });
-      router.push('/login');
-      router.refresh();
-    } finally {
-      setSigningOut(false);
-    }
-  };
 
   const navContent = (onNavigate?: () => void) => (
     <nav aria-label="Admin navigation" className="space-y-1">
@@ -101,7 +93,7 @@ export function AdminShell({ adminName, adminEmail, role, children }: AdminShell
             href={item.href}
             onClick={onNavigate}
             aria-current={active ? 'page' : undefined}
-            className={`flex min-h-[42px] items-center gap-3 rounded-xl px-3.5 py-2 text-sm font-medium transition ${
+            className={`flex min-h-11 items-center gap-3 rounded-xl px-3.5 py-2 text-sm font-medium transition ${
               active
                 ? 'bg-chilli font-semibold text-warm-white shadow-xs'
                 : 'text-cream/85 hover:bg-white/10 hover:text-warm-white'
@@ -117,7 +109,7 @@ export function AdminShell({ adminName, adminEmail, role, children }: AdminShell
 
   return (
     <div className="flex min-h-dvh w-full bg-cream">
-      <aside className="sticky top-0 hidden h-dvh w-[260px] shrink-0 flex-col justify-between overflow-y-auto bg-charcoal p-5 text-cream lg:flex">
+      <aside className="sticky top-0 hidden h-dvh w-[clamp(15rem,17.5vw,18rem)] shrink-0 flex-col justify-between overflow-y-auto bg-charcoal p-4 text-cream lg:flex">
         <div className="space-y-5">
           <Link href="/admin" className="inline-block rounded-lg">
             <BrandLockup variant="light-on-dark" compact />
@@ -139,6 +131,7 @@ export function AdminShell({ adminName, adminEmail, role, children }: AdminShell
             <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
             <span>View Public Site</span>
           </Link>
+          {signOutError && <p role="alert" className="text-sm text-cream">{signOutError}</p>}
           <button
             type="button"
             disabled={signingOut}
@@ -152,7 +145,7 @@ export function AdminShell({ adminName, adminEmail, role, children }: AdminShell
       </aside>
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-30 flex items-center justify-between border-b border-border bg-charcoal px-4 py-3 text-cream lg:hidden">
+        <header className="sticky top-0 z-30 flex items-center justify-between gap-2 border-b border-border bg-charcoal px-3.5 py-2.5 text-cream lg:hidden">
           <Link href="/admin" className="rounded-md">
             <BrandLockup variant="light-on-dark" compact />
           </Link>
@@ -167,7 +160,7 @@ export function AdminShell({ adminName, adminEmail, role, children }: AdminShell
           </button>
         </header>
 
-        <div className="mx-auto w-full max-w-[1280px] flex-1 px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
+        <div className="admin-workspace w-full flex-1">
           {children}
         </div>
       </div>
@@ -175,12 +168,13 @@ export function AdminShell({ adminName, adminEmail, role, children }: AdminShell
       <dialog
         ref={drawerRef}
         aria-label="Admin navigation drawer"
+        onClose={() => setDrawerOpen(false)}
         className="cafe-drawer"
         onClick={(e) => {
           if (e.target === drawerRef.current) closeDrawer();
         }}
       >
-        <div className="ml-auto flex h-full w-full max-w-[300px] flex-col justify-between overflow-y-auto bg-charcoal p-5 text-cream shadow-2xl">
+        <div className="ml-auto flex h-full w-full max-w-sm flex-col justify-between overflow-y-auto overscroll-contain bg-charcoal p-5 text-cream shadow-2xl">
           <div className="space-y-5">
             <div className="flex items-center justify-between">
               <p className="font-display text-lg font-bold text-warm-white">
@@ -201,13 +195,14 @@ export function AdminShell({ adminName, adminEmail, role, children }: AdminShell
             <Link href="/" onClick={closeDrawer} className="flex min-h-[42px] items-center justify-center rounded-xl border border-cream/20 text-xs font-semibold text-cream">
               View Public Site
             </Link>
+            {signOutError && <p role="alert" className="text-sm text-cream">{signOutError}</p>}
             <button
               type="button"
               disabled={signingOut}
               onClick={handleSignOut}
               className="flex min-h-[42px] w-full items-center justify-center rounded-xl bg-chilli text-xs font-semibold text-warm-white"
             >
-              Sign out
+              {signingOut ? 'Signing out...' : 'Sign out'}
             </button>
           </div>
         </div>

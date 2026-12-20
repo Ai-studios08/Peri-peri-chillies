@@ -23,14 +23,14 @@ export function MobileActionBar({
   if (pathname.startsWith('/admin')) {
     return null;
   }
-  const isReservation = pathname.startsWith('/reservation');
+  const isReservation = pathname === '/reservation';
   const isMenu = pathname.startsWith('/menu');
   const tel = phoneE164 ?? businessConfig.phoneE164;
 
   return (
     <nav
       aria-label="Quick actions"
-      className="fixed inset-x-0 bottom-0 z-40 border-t border-border bg-charcoal text-warm-white shadow-[0_-4px_20px_rgba(33,25,22,0.18)] md:hidden"
+      className="mobile-actions fixed inset-x-0 bottom-0 z-40 border-t border-border bg-charcoal text-warm-white shadow-[0_-4px_20px_rgba(33,25,22,0.18)] md:hidden"
       style={{ paddingBottom: 'env(safe-area-inset-bottom, 0px)' }}
     >
       <div

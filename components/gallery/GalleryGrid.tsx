@@ -12,6 +12,9 @@ interface GalleryGridProps {
 }
 
 export function GalleryGrid({ photos }: GalleryGridProps) {
+  const categories = GALLERY_CATEGORIES.filter(
+    (item) => item === 'All' || photos.some((photo) => photo.category === item),
+  );
   const [category, setCategory] = useState<GalleryCategory>('All');
   const [activeIndex, setActiveIndex] = useState<number | null>(null);
   const dialogRef = useRef<HTMLDialogElement>(null);
@@ -122,9 +125,9 @@ export function GalleryGrid({ photos }: GalleryGridProps) {
       <div
         role="group"
         aria-label="Gallery categories"
-        className="no-scrollbar -mx-4 flex gap-2 overflow-x-auto px-4 pb-1 sm:mx-0 sm:flex-wrap sm:px-0"
+        className="category-strip"
       >
-        {GALLERY_CATEGORIES.map((cat) => {
+        {categories.map((cat) => {
           const active = category === cat;
           return (
             <button
@@ -148,25 +151,25 @@ export function GalleryGrid({ photos }: GalleryGridProps) {
       </div>
 
       {/* 2-col mobile grid, editorial masonry-feel 3-col desktop grid */}
-      <div className="grid grid-cols-2 gap-3.5 sm:gap-5 md:grid-cols-3">
+      <div className="grid grid-cols-2 gap-3 sm:gap-5 md:grid-cols-3 2xl:grid-cols-4">
         {visiblePhotos.map((photo, index) => {
-          const isFeatureWide = category === 'All' && (index === 0 || index === 7);
+          const isFeatureWide = visiblePhotos.length === 1 || (category === 'All' && index === 0);
           return (
             <figure
               key={photo.id}
-              className={`group relative overflow-hidden rounded-xl border border-border bg-warm-white shadow-xs ${
-                isFeatureWide ? 'col-span-2 md:col-span-2' : 'col-span-1'
+              className={`group relative flex flex-col overflow-hidden rounded-xl border border-border bg-warm-white shadow-xs ${
+                isFeatureWide ? 'col-span-2' : 'col-span-1'
               }`}
             >
               <button
                 type="button"
                 onClick={() => openLightbox(index)}
                 aria-label={`Open photo: ${photo.alt}`}
-                className="relative block w-full overflow-hidden text-left focus-visible:outline-offset-[-3px]"
+                className="relative block w-full flex-1 overflow-hidden text-left focus-visible:outline-offset-[-3px]"
               >
                 <div
-                  className={`relative w-full ${
-                    isFeatureWide ? 'aspect-[16/9]' : 'aspect-[4/3]'
+                  className={`relative h-full w-full ${
+                    isFeatureWide ? 'aspect-[16/9] md:aspect-[5/2]' : 'aspect-[4/3]'
                   }`}
                 >
                   <Image
@@ -174,11 +177,11 @@ export function GalleryGrid({ photos }: GalleryGridProps) {
                     defer={index > 0}
                     alt={photo.alt}
                     fill
-                    cap={828}
+                    cap={isFeatureWide ? 1440 : 960}
                     sizes={
                       isFeatureWide
-                        ? '(min-width: 1240px) 765px, (min-width: 1024px) calc(66.67vw - 62px), (min-width: 768px) calc(66.67vw - 41px), calc(100vw - 34px)'
-                        : '(min-width: 1240px) 371px, (min-width: 1024px) calc(33.33vw - 42px), (min-width: 768px) calc(33.33vw - 32px), calc(50vw - 25px)'
+                        ? '(min-width: 1536px) 46vw, (min-width: 768px) 62vw, calc(100vw - 32px)'
+                        : '(min-width: 1536px) 23vw, (min-width: 768px) 30vw, calc(50vw - 24px)'
                     }
                     className="object-cover transition duration-500 group-hover:scale-[1.03]"
                   />
@@ -207,7 +210,7 @@ export function GalleryGrid({ photos }: GalleryGridProps) {
       >
         {activePhoto && (
           <div
-            className="relative overflow-hidden rounded-2xl border border-cream/20 bg-charcoal text-cream shadow-2xl"
+            className="relative max-h-[92dvh] overflow-y-auto overscroll-contain rounded-2xl border border-cream/20 bg-charcoal text-cream shadow-2xl"
             onTouchStart={(e) => {
               touchStartX.current = e.touches[0]?.clientX ?? null;
             }}
@@ -245,14 +248,14 @@ export function GalleryGrid({ photos }: GalleryGridProps) {
               </button>
             </div>
 
-            <div className="relative flex max-h-[70dvh] min-h-[260px] items-center justify-center bg-black/50 p-2 sm:p-4">
+            <div className="relative flex min-h-[min(260px,52dvh)] items-center justify-center bg-black/50 p-2 sm:p-4">
               <Image
                 src={activePhoto.src}
                 alt={activePhoto.alt}
                 width={activePhoto.width}
                 height={activePhoto.height}
                 loading="eager" sizes="(min-width: 1040px) 948px, calc(94vw - 24px)"
-                className="max-h-[65dvh] w-auto rounded-lg object-contain"
+                className="max-h-[min(70dvh,calc(92dvh-6.5rem))] w-auto rounded-lg object-contain"
               />
 
               {visiblePhotos.length > 1 && (

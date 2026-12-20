@@ -125,14 +125,14 @@ export default async function AdminOverviewPage() {
         </div>
       )}
 
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
+      <div className="grid grid-cols-2 gap-3 sm:gap-4 sm:grid-cols-[repeat(auto-fit,minmax(10rem,1fr))]">
         {cards.map((card) => {
           const Icon = card.icon;
           return (
             <Link
               key={card.label}
               href={card.href}
-              className="group rounded-2xl border border-border bg-warm-white p-5 shadow-2xs transition hover:border-coffee/40"
+              className="group rounded-2xl border border-border bg-warm-white p-3.5 shadow-2xs transition last:odd:col-span-2 hover:border-coffee/40 sm:p-5 sm:last:odd:col-span-1"
             >
               <span className={`inline-flex h-10 w-10 items-center justify-center rounded-xl ${card.tone}`}>
                 <Icon className="h-5 w-5" aria-hidden="true" />
@@ -144,9 +144,9 @@ export default async function AdminOverviewPage() {
         })}
       </div>
 
-      <div className="grid gap-6 lg:grid-cols-12">
-        <section className={`rounded-2xl border border-border bg-warm-white p-5 ${isAdmin ? 'lg:col-span-7' : 'lg:col-span-12'}`}>
-          <div className="flex items-center justify-between gap-2">
+      <div className="grid grid-cols-1 gap-6 xl:grid-cols-12">
+        <section className={`rounded-2xl border border-border bg-warm-white p-5 ${isAdmin ? 'xl:col-span-7' : 'xl:col-span-12'}`}>
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="font-display text-lg font-bold text-charcoal">Pending Requests</h2>
             <Link href="/admin/reservations" className="text-xs font-semibold text-chilli hover:underline">
               Open diary
@@ -176,8 +176,8 @@ export default async function AdminOverviewPage() {
         </section>
 
         {isAdmin && (
-          <section className="rounded-2xl border border-border bg-warm-white p-5 lg:col-span-5">
-            <div className="flex items-center justify-between gap-2">
+          <section className="rounded-2xl border border-border bg-warm-white p-5 xl:col-span-5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="font-display text-lg font-bold text-charcoal">Recent Activity</h2>
               <Link href="/admin/audit-logs" className="text-xs font-semibold text-chilli hover:underline">
                 Full log

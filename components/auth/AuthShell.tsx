@@ -11,34 +11,34 @@ interface AuthShellProps {
 
 export function AuthShell({ eyebrow, title, subtitle, children }: AuthShellProps) {
   return (
-    <section className="mx-auto max-w-[1040px] px-4 py-8 sm:px-6 sm:py-12 lg:py-14">
-      <div className="grid overflow-hidden rounded-3xl border border-border bg-warm-white shadow-sm lg:grid-cols-12">
+    <section className="site-shell page-space">
+      <div className="grid overflow-hidden rounded-2xl border border-border bg-warm-white shadow-sm lg:grid-cols-2">
         {/* Left editorial brand panel on desktop */}
-        <div className="relative hidden flex-col justify-between bg-charcoal p-9 text-cream lg:col-span-5 lg:flex">
+        <div className="relative hidden flex-col justify-between gap-7 bg-charcoal p-[clamp(2rem,3vw,4rem)] text-cream lg:flex">
           <div>
             <BrandLockup variant="light-on-dark" />
-            <h2 className="font-display mt-8 text-3xl font-extrabold leading-tight text-warm-white">
+            <h2 className="font-display mt-6 text-3xl font-extrabold leading-tight text-warm-white xl:text-4xl 2xl:text-5xl">
               A little spice. A lot of vibe.
             </h2>
-            <p className="mt-3 text-sm leading-relaxed text-cream/80">
+            <p className="mt-3 max-w-[54ch] text-base leading-relaxed text-cream/85">
               Sign in to track your table reservations, manage celebration enquiries, or access cafe administration if authorized.
             </p>
           </div>
 
-          <div className="mt-8 overflow-hidden rounded-2xl border border-cream/15">
-            <EditorialPhoto surface="auth" className="aspect-[16/10] w-full object-cover opacity-90" sizes="360px" />
+          <div className="relative min-h-[clamp(11rem,15vw,22rem)] flex-1 overflow-hidden rounded-2xl border border-cream/15">
+            <EditorialPhoto surface="auth" className="absolute inset-0 h-full w-full object-cover opacity-90" sizes="(min-width: 1024px) 41vw, 1px" />
           </div>
         </div>
 
         {/* Form panel */}
-        <div className="p-6 sm:p-9 lg:col-span-7 lg:p-11">
+        <div className="mx-auto w-full max-w-[40rem] self-center p-4 sm:p-8 xl:p-10">
           <p className="text-xs font-bold tracking-[0.16em] text-chilli uppercase">
             {eyebrow}
           </p>
           <h1 className="font-display mt-2 text-3xl font-extrabold tracking-tight text-charcoal sm:text-4xl">
             {title}
           </h1>
-          <p className="mt-2 text-sm leading-relaxed text-muted">{subtitle}</p>
+          <p className="mt-2 text-base leading-relaxed text-muted">{subtitle}</p>
 
           <div className="mt-7">{children}</div>
         </div>

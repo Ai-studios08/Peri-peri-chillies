@@ -40,8 +40,8 @@ export function SiteFooter({ settings }: { settings?: FooterCafeSettings }) {
 
   return (
     <footer className="border-t border-charcoal bg-charcoal text-cream">
-      <div className="mx-auto max-w-[1240px] px-4 pt-12 pb-24 sm:px-6 md:pb-14 lg:px-10 lg:pt-16 lg:pb-16">
-        <div className="grid gap-10 md:grid-cols-2 lg:grid-cols-12">
+      <div className="site-shell pt-10 pb-[calc(6rem+env(safe-area-inset-bottom,0px))] md:pb-12 lg:pt-14">
+        <div className="grid gap-8 md:grid-cols-2 lg:grid-cols-12 lg:gap-12">
           <div className="lg:col-span-4">
             <Link href="/" className="inline-block rounded-lg">
               <BrandLockup variant="light-on-dark" />
@@ -116,7 +116,7 @@ export function SiteFooter({ settings }: { settings?: FooterCafeSettings }) {
             </ul>
           </div>
 
-          <div className="lg:col-span-5">
+          <div className="md:col-span-2 lg:col-span-5">
             <h2 className="font-display text-sm font-bold tracking-wider text-cream/70 uppercase">
               Visit Perii Chillies – Ashiyana
             </h2>
@@ -162,7 +162,7 @@ export function SiteFooter({ settings }: { settings?: FooterCafeSettings }) {
           </div>
         </div>
 
-        <div className="mt-10 flex flex-col gap-4 border-t border-cream/15 pt-6 text-xs text-cream/70 sm:flex-row sm:items-center sm:justify-between md:pr-36">
+        <div className="mt-10 flex flex-col gap-4 border-t border-cream/15 pt-6 text-xs text-cream/70 sm:flex-row sm:items-center sm:justify-between md:pr-16">
           <p>
             © {year} {businessConfig.fullName}. All rights reserved.
           </p>

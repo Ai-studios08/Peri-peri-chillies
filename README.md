@@ -30,6 +30,12 @@ Multi-page Next.js 15 (App Router, TypeScript, Tailwind CSS) web application for
 - `/admin/gallery` — Controlled media upload (`sharp` EXIF stripping, private originals outside `public/`), approval & ref-count deletion protection (`admin`)
 - `/admin/faqs`, `/admin/settings` (weekly hours, booking policy versions, contact flags, `site_content`), `/admin/users` (`customer | staff | admin`, last-admin guard, immediate session revocation), `/admin/audit-logs` (`admin`)
 
+### Saving settings and editing tables
+
+- **Save All Settings & Policies** sends a single `PUT /api/admin/settings` with `settings`, `policy`, `serviceHours` and `content`. The four sections and their audit entries commit together. If validation fails, correct the form and save again. The separate settings, policies and content `PATCH` endpoints remain available. Omitted policy flags keep their previous values. Only changed policy values create a new version.
+- If a table or combination edit would leave a booked party without enough seats, the API returns `409 affected_bookings`. Review those reservations in the diary and reassign the guests before retrying. This also protects pending requests that hold seats.
+- Publish menu items individually. The menu approval checkbox records the owner's sign-off. To offer a PDF, deploy an approved file such as `public/menus/dine-in.pdf`, enter `/menus/dine-in.pdf` under Settings and verify the link on `/menu`. Clearing the field removes the link. The settings form only saves the path.
+
 ## Local Setup, Backup & Daily Operations
 
 Requires **Node.js 22+** (tested on `v22.15.1` with built-in `node:sqlite`).

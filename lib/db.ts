@@ -59,7 +59,9 @@ export function closeDbForTests(): void {
   }
 }
 
-export function runInTransaction<T>(fn: (db: DatabaseSync) => T): T {
+/** Supply the caller's transaction when composing several writes into one save. */
+export function runInTransaction<T>(fn: (db: DatabaseSync) => T, transaction?: DatabaseSync): T {
+  if (transaction) return fn(transaction);
   const db = getDb();
   db.exec('BEGIN IMMEDIATE;');
   try {

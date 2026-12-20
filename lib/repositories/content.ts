@@ -1,5 +1,6 @@
 import { recipe } from '@/lib/media/sizes.mjs';
 import crypto from 'node:crypto';
+import type { DatabaseSync } from 'node:sqlite';
 import { getDb, runInTransaction } from '@/lib/db';
 import {
   type DietType,
@@ -643,6 +644,10 @@ export function deleteFaq(id: string): boolean {
 
 // -------- CAFE SETTINGS --------
 
+function isLocalMenuPdfPath(value: unknown): value is string {
+  return typeof value === 'string' && /^\/(?:[a-z0-9_-]+\/)*[a-z0-9_-]+\.pdf$/i.test(value);
+}
+
 function mapSettingsRow(row: Record<string, unknown>): CafeSettingsRecord {
   return {
     hoursOpens: String(row.hours_opens),
@@ -660,7 +665,7 @@ function mapSettingsRow(row: Record<string, unknown>): CafeSettingsRecord {
     venuePhotosApproved: Number(row.venue_photos_approved) === 1,
     officialLogoApproved: Number(row.official_logo_approved) === 1,
     publicLaunchApproved: Number(row.public_launch_approved) === 1,
-    menuPdfUrl: row.menu_pdf_url ? String(row.menu_pdf_url) : null,
+    menuPdfUrl: isLocalMenuPdfPath(row.menu_pdf_url) ? row.menu_pdf_url : null,
     inventoryEnabled: Number(row.inventory_enabled) === 1,
     updatedAt: String(row.updated_at),
   };
@@ -684,6 +689,12 @@ export function validateCafeSettingsInput(
     return { ok: false, error: 'Invalid settings payload.' };
   }
   const obj = raw as Record<string, unknown>;
+  for (const key of ['whatsappConfirmed', 'menuApproved', 'venuePhotosApproved',
+    'officialLogoApproved', 'publicLaunchApproved', 'inventoryEnabled']) {
+    if (key in obj && typeof obj[key] !== 'boolean') {
+      return { ok: false, error: 'Approval and inventory flags must be true or false.' };
+    }
+  }
 
   const hoursOpens = typeof obj.hoursOpens === 'string' ? obj.hoursOpens.trim() : '';
   const hoursCloses = typeof obj.hoursCloses === 'string' ? obj.hoursCloses.trim() : '';
@@ -697,8 +708,9 @@ export function validateCafeSettingsInput(
   const tagline = typeof obj.tagline === 'string' ? obj.tagline.trim() : '';
   const secondaryTagline =
     typeof obj.secondaryTagline === 'string' ? obj.secondaryTagline.trim() : '';
-  const rawPdf =
-    typeof obj.menuPdfUrl === 'string' && obj.menuPdfUrl.trim() ? obj.menuPdfUrl.trim() : null;
+  const rawPdf = typeof obj.menuPdfUrl === 'string'
+    ? obj.menuPdfUrl.trim() || null
+    : obj.menuPdfUrl ?? null;
 
   if (!isValidTimeFormat(hoursOpens) || !isValidTimeFormat(hoursCloses) || !isValidTimeFormat(lastArrival)) {
     return { ok: false, error: 'Hours and last arrival must use 24-hour HH:mm format.' };
@@ -721,7 +733,7 @@ export function validateCafeSettingsInput(
   if (Boolean(obj.whatsappConfirmed) && whatsappNumber === null) {
     return { ok: false, error: 'Enter a valid WhatsApp number before marking it confirmed.' };
   }
-  if (rawPdf !== null && !/^\/[a-z0-9/_-]+\.pdf$/i.test(rawPdf)) {
+  if (rawPdf !== null && !isLocalMenuPdfPath(rawPdf)) {
     return { ok: false, error: 'Menu PDF path must be a local path ending in .pdf.' };
   }
   if (phoneDisplay.length < 8 || phoneDisplay.length > 24) {
@@ -760,6 +772,7 @@ export function validateCafeSettingsInput(
 
 export function updateCafeSettings(
   input: Omit<CafeSettingsRecord, 'updatedAt'>,
+  transaction?: DatabaseSync,
 ): CafeSettingsRecord {
   return runInTransaction((db) => {
     const now = new Date().toISOString();
@@ -795,7 +808,7 @@ export function updateCafeSettings(
       .prepare('SELECT * FROM cafe_settings WHERE id = 1')
       .get() as Record<string, unknown>;
     return mapSettingsRow(row);
-  });
+  }, transaction);
 }
 
 // -------- SITE CONTENT --------
@@ -826,10 +839,21 @@ export function getSiteContent(): SiteContentMap {
   return map;
 }
 
+export function isSiteContentUpdate(value: unknown): value is Partial<SiteContentMap> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const fields = Object.entries(value);
+  return fields.length > 0 && fields.every(([key, text]) =>
+    Object.hasOwn(CONTENT_DEFAULTS, key) && typeof text === 'string' &&
+    text.trim().length > 0 && text.trim().length <= 400,
+  );
+}
+
 export function updateSiteContent(
   updates: Partial<SiteContentMap>,
   actorUserId: string,
+  transaction?: DatabaseSync,
 ): SiteContentMap {
+  if (!isSiteContentUpdate(updates)) throw new Error('Invalid homepage copy.');
   return runInTransaction((db) => {
     const now = new Date().toISOString();
     const stmt = db.prepare(`
@@ -839,10 +863,8 @@ export function updateSiteContent(
     `);
     for (const key of Object.keys(CONTENT_DEFAULTS) as Array<keyof SiteContentMap>) {
       const val = updates[key];
-      if (typeof val === 'string' && val.trim().length > 0 && val.trim().length <= 400) {
-        stmt.run(key, val.trim(), actorUserId, now);
-      }
+      if (val !== undefined) stmt.run(key, val.trim(), actorUserId, now);
     }
     return getSiteContent();
-  });
+  }, transaction);
 }

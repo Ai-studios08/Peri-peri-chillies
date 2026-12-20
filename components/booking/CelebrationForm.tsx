@@ -1,15 +1,11 @@
 'use client';
 
 import { normalizeIndianPhone } from '@/lib/validation';
-import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import React, { useId, useMemo, useState } from 'react';
 import Link from 'next/link';
 import {
   AlertCircle,
-  Check,
-  CheckCircle2,
-  Copy,
   Loader2,
-  MessageCircle,
   Phone,
 } from 'lucide-react';
 import { businessConfig } from '@/config/business';
@@ -17,9 +13,10 @@ import {
   formatDateForDisplay,
   getTodayKolkataDateString,
 } from '@/lib/date-time';
-import { type ValidationErrors } from '@/lib/validation';
 import { formatCelebrationMessage } from '@/lib/whatsapp';
-import type { ReservationCafeInfo } from '@/components/booking/ReservationForm';
+import { BookingConfirmation } from './BookingConfirmation';
+import { useBookingAvailability } from './useBookingAvailability';
+import { useBookingSubmission, type ReservationCafeInfo } from './useBookingSubmission';
 
 const CELEBRATION_OCCASIONS = [
   'Birthday',
@@ -28,39 +25,6 @@ const CELEBRATION_OCCASIONS = [
   'Friends Get-together',
   'Other',
 ] as const;
-
-interface AvailabilitySlot {
-  time: string;
-  label: string;
-  mode: 'instant' | 'request' | 'none';
-}
-
-interface ReceiptData {
-  id: string;
-  referenceCode: string;
-  sourceChannel: 'online' | 'whatsapp';
-  status: string;
-  statusHeadline: string;
-  reservationDate: string;
-  arrivalTimeLabel: string;
-  guests: number;
-  occasion: string;
-  linkedToAccount: boolean;
-  whatsappUrl: string | null;
-  message: string;
-}
-
-function makeKey(): string {
-  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
-    return crypto.randomUUID();
-  }
-  // randomUUID requires a secure context, getRandomValues also works on LAN previews.
-  const bytes = crypto.getRandomValues(new Uint8Array(16));
-  bytes[6] = (bytes[6] & 15) | 64;
-  bytes[8] = (bytes[8] & 63) | 128;
-  const hex = Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
-  return [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16), hex.slice(16, 20), hex.slice(20)].join('-');
-}
 
 export function CelebrationForm({
   initialUser = null,
@@ -80,205 +44,75 @@ export function CelebrationForm({
   const [email, setEmail] = useState(initialUser?.email ?? '');
   const [occasion, setOccasion] = useState<string>('Birthday');
   const [date, setDate] = useState(minDate);
-  const [time, setTime] = useState('');
   const [guests, setGuests] = useState('8');
   const [arrangements, setArrangements] = useState('');
   const [notes, setNotes] = useState('');
 
-  const [slots, setSlots] = useState<AvailabilitySlot[]>([]);
-  const [loadingSlots, setLoadingSlots] = useState(false);
-  const [errors, setErrors] = useState<ValidationErrors>({});
-  const [submitError, setSubmitError] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
-  const hasArrangements = Boolean(arrangements.trim());
-  const [copied, setCopied] = useState(false);
-  const [receipt, setReceipt] = useState<ReceiptData | null>(null);
-  const idemRef = useRef<string>(makeKey());
-
-  const loadSlots = useCallback(async (targetDate: string, guestCount: string, signal: AbortSignal) => {
-    setLoadingSlots(true);
-    try {
-      const g = Math.min(100, Math.max(1, Number.parseInt(guestCount, 10) || 8));
-      const res = await fetch(
-        `/api/availability?date=${encodeURIComponent(targetDate)}&guests=${g}&kind=celebration&hasArrangements=${hasArrangements}`,
-        { cache: 'no-store', signal },
-      );
-      if (signal.aborted) return;
-      if (!res.ok) throw new Error('Availability failed');
-      const data = (await res.json()) as { slots: AvailabilitySlot[] };
-      if (signal.aborted) return;
-      setSlots(data.slots);
-      setTime((prev) =>
-        prev && data.slots.some((s) => s.time === prev && s.mode !== 'none')
-          ? prev
-          : data.slots.find((s) => s.mode !== 'none')?.time ?? '',
-      );
-    } catch {
-      if (signal.aborted) return;
-      setSlots([]);
-      setTime('');
-    } finally {
-      if (!signal.aborted) setLoadingSlots(false);
-    }
-  }, [hasArrangements]);
-
-  useEffect(() => {
-    const controller = new AbortController();
-    setLoadingSlots(true);
-    const timer = setTimeout(() => loadSlots(date, guests, controller.signal), 150);
-    return () => { clearTimeout(timer); controller.abort(); };
-  }, [date, guests, loadSlots]);
+  const {
+    availability, time, setTime, selectedSlot, guestCount, loading, error: availError,
+    dateError, guestsError, refresh,
+  } = useBookingAvailability({
+    kind: 'celebration', sourceChannel: channel, date, guests, hasArrangements: Boolean(arrangements.trim()),
+  });
+  const {
+    receipt, saving, errors, submitError, submit, clearErrors, startOver,
+  } = useBookingSubmission(formId, refresh);
+  const instantEligible = channel === 'online' && selectedSlot?.mode === 'instant';
 
   const previewText = useMemo(() => {
-    if (channel !== 'whatsapp') return null;
-    const slotLabel = slots.find((s) => s.time === time)?.label || time || '7:00 PM';
+    if (channel !== 'whatsapp' || !selectedSlot || guestCount === null) return null;
     const normalized = normalizeIndianPhone(phoneDigits);
-    if (!normalized || !time) return null;
-    try {
-      return formatCelebrationMessage({
-        name: name.trim() || 'Your Name',
-        phoneE164: normalized,
-        occasion,
-        date,
-        timeLabel: slotLabel,
-        guests: Number.parseInt(guests, 10) || 8,
-        arrangements,
-        referenceCode: 'PCC-ASSIGNED-ON-SAVE',
-      });
-    } catch {
-      return null;
-    }
-  }, [channel, slots, time, phoneDigits, name, occasion, date, guests, arrangements]);
+    if (!normalized) return null;
+    return formatCelebrationMessage({
+      name: name.trim() || 'Your Name',
+      phoneE164: normalized,
+      occasion,
+      date,
+      timeLabel: selectedSlot.label,
+      guests: guestCount,
+      arrangements,
+      referenceCode: 'PCC-ASSIGNED-ON-SAVE',
+    });
+  }, [channel, selectedSlot, phoneDigits, name, occasion, date, guestCount, arrangements]);
 
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    setSaving(true);
-    setSubmitError(null);
-    setErrors({});
-    try {
-      const res = await fetch('/api/reservations', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Idempotency-Key': idemRef.current,
-        },
-        body: JSON.stringify({
-          kind: 'celebration',
-          sourceChannel: channel,
-          name,
-          phoneDigits,
-          email: email.trim() || undefined,
-          date,
-          time,
-          guests: Number.parseInt(guests, 10) || 8,
-          occasion,
-          seating: 'No Preference',
-          arrangements: arrangements.trim() || undefined,
-          notes: notes.trim() || undefined,
-          idempotencyKey: idemRef.current,
-        }),
-      });
-      const payload = (await res.json()) as {
-        error?: string;
-        errors?: ValidationErrors;
-        reservation?: Omit<ReceiptData, 'whatsappUrl' | 'message'>;
-        whatsappUrl?: string | null;
-        message?: string;
-      };
-      if (!res.ok || !payload.reservation) {
-        if (payload.errors) setErrors(payload.errors);
-        setSubmitError(payload.error || 'Could not submit your enquiry.');
-        return;
-      }
-      setReceipt({
-        ...payload.reservation,
-        whatsappUrl: payload.whatsappUrl ?? null,
-        message: payload.message ?? '',
-      });
-    } catch {
-      setSubmitError('Network error while saving your enquiry. Tap submit again to retry safely.');
-    } finally {
-      setSaving(false);
-    }
+    if (saving || !selectedSlot || guestCount === null) return;
+    await submit({
+      kind: 'celebration',
+      sourceChannel: channel,
+      name, phoneDigits, email: email.trim() || undefined,
+      date, time, guests: guestCount, occasion,
+      seating: 'No Preference',
+      arrangements: arrangements.trim() || undefined,
+      notes: notes.trim() || undefined,
+    });
   };
 
   if (receipt) {
     return (
-      <div className="space-y-4 rounded-2xl border border-border bg-warm-white p-6 shadow-md" role="status" aria-live="polite">
-        <div className="flex items-start gap-3">
-          <CheckCircle2 className="mt-0.5 h-6 w-6 shrink-0 text-herb" aria-hidden="true" />
-          <div>
-            <p className="font-mono text-xs font-bold text-coffee">Reference: {receipt.referenceCode}</p>
-            <h2 className="font-display mt-1 text-2xl font-bold text-charcoal">{receipt.statusHeadline}</h2>
-            <p className="mt-1 text-sm text-muted">
-              {receipt.status === 'confirmed' ? 'Your table is confirmed. Contact us for special arrangements.' : 'The café will review space, setup and timing. Keep your reference.'}
-            </p>
-          </div>
-        </div>
-        <details className="text-sm">
-          <summary className="cursor-pointer py-2 font-semibold">View or copy the saved message</summary>
-          <pre className="whitespace-pre-wrap break-words font-body">{receipt.message}</pre>
-        </details>
-        <div className="flex flex-wrap gap-3">
-          <Link
-            href={receipt.linkedToAccount ? '/account' : '/reservations/receipt'}
-            className="inline-flex min-h-[44px] items-center rounded-xl bg-chilli px-5 py-2 text-sm font-bold text-warm-white"
-          >
-            {receipt.linkedToAccount ? 'View in My Account' : 'Open Receipt'}
-          </Link>
-          {receipt.whatsappUrl && (
-            <a
-              href={receipt.whatsappUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-whatsapp px-5 py-2 text-sm font-bold text-warm-white"
-            >
-              <MessageCircle className="h-4 w-4" aria-hidden="true" />
-              <span>Discuss on WhatsApp</span>
-            </a>
-          )}
-          <button
-            type="button"
-            onClick={async () => {
-              try { await navigator.clipboard.writeText(receipt.message); }
-              catch { setCopied(false); return; }
-              setCopied(true);
-              setTimeout(() => setCopied(false), 2000);
-            }}
-            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-border bg-cream px-4 py-2 text-sm font-semibold text-charcoal"
-          >
-            {copied ? <Check className="h-4 w-4 text-herb" aria-hidden="true" /> : <Copy className="h-4 w-4" aria-hidden="true" />}
-            <span>{copied ? 'Copied' : 'Copy'}</span>
-          </button>
-          <a
-            href={`tel:${phoneE164}`}
-            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-border bg-warm-white px-4 py-2 text-sm font-semibold text-charcoal"
-          >
-            <Phone className="h-4 w-4 text-chilli" aria-hidden="true" />
-            <span>Call {phoneDisplay}</span>
-          </a>
-        </div>
-        <button
-          type="button"
-          onClick={() => {
-            idemRef.current = makeKey();
-            setReceipt(null);
-          }}
-          className="text-xs font-semibold text-coffee underline"
-        >
-          Send another enquiry
-        </button>
-      </div>
+      <BookingConfirmation
+        receipt={receipt}
+        phoneDisplay={phoneDisplay}
+        phoneE164={phoneE164}
+        onStartOver={startOver}
+      />
     );
   }
 
   return (
-    <form onSubmit={handleSubmit} noValidate className="space-y-5 rounded-2xl border border-border bg-warm-white p-6 shadow-md">
-      <fieldset className="space-y-2">
+    <form
+      onSubmit={handleSubmit}
+      onChange={submitError ? clearErrors : undefined}
+      aria-busy={saving}
+      noValidate
+      className="@container min-w-0 space-y-5 rounded-2xl border border-border bg-warm-white p-4 shadow-md sm:p-6 xl:p-8"
+    >
+      <fieldset className="min-w-0 space-y-2">
         <legend className="text-xs font-bold tracking-[0.14em] text-coffee uppercase">
           Choose enquiry channel
         </legend>
-        <div className="grid gap-2 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-2 @md:grid-cols-2">
           <button
             type="button"
             aria-pressed={channel === 'online'}
@@ -304,16 +138,21 @@ export function CelebrationForm({
             Enquire via WhatsApp
           </button>
         </div>
+        {channel === 'whatsapp' && !cafeInfo?.whatsappConfirmed && (
+          <p className="rounded-xl border border-paprika/40 bg-paprika/10 px-3.5 py-2.5 text-sm text-[#7D2E0A]">
+            WhatsApp chat is currently unavailable. Save a request here or call {phoneDisplay}.
+          </p>
+        )}
       </fieldset>
 
       {submitError && (
-        <p role="alert" className="flex items-start gap-2 rounded-xl border border-chilli/30 bg-chilli/5 px-3.5 py-2.5 text-sm text-chilli">
+        <p id={`${formId}-error`} tabIndex={-1} role="alert" className="flex scroll-mt-28 items-start gap-2 rounded-xl border border-chilli/30 bg-chilli/5 px-3.5 py-2.5 text-sm text-chilli">
           <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
           <span>{submitError}</span>
         </p>
       )}
 
-      <div className="grid gap-4 sm:grid-cols-2">
+      <div className="grid grid-cols-1 gap-4 @md:grid-cols-2">
         <div>
           <label htmlFor={`${formId}-name`} className="mb-1 block text-sm font-semibold text-charcoal">
             Your name *
@@ -321,10 +160,13 @@ export function CelebrationForm({
           <input
             id={`${formId}-name`}
             type="text"
+            autoComplete="name"
+            maxLength={80}
+            aria-invalid={Boolean(errors.name)}
             required
             value={name}
             onChange={(e) => setName(e.target.value)}
-            className="min-h-[44px] w-full rounded-xl border border-border bg-cream/35 px-3.5 text-sm text-charcoal"
+            className="min-h-11 w-full min-w-0 rounded-xl border border-border bg-cream/35 px-3 text-base text-charcoal md:text-sm"
           />
           {errors.name && <p className="mt-1 text-xs text-chilli">{errors.name}</p>}
         </div>
@@ -336,17 +178,19 @@ export function CelebrationForm({
             id={`${formId}-phone`}
             type="tel"
             inputMode="tel"
+            autoComplete="tel-national"
+            aria-invalid={Boolean(errors.phoneDigits)}
             required
             value={phoneDigits}
             onChange={(e) => setPhoneDigits(e.target.value)}
-            className="min-h-[44px] w-full rounded-xl border border-border bg-cream/35 px-3.5 text-sm text-charcoal"
+            className="min-h-11 w-full min-w-0 rounded-xl border border-border bg-cream/35 px-3 text-base text-charcoal md:text-sm"
           />
           {errors.phoneDigits && <p className="mt-1 text-xs text-chilli">{errors.phoneDigits}</p>}
         </div>
       </div>
 
-      <div className="grid gap-4 sm:grid-cols-3">
-        <div>
+      <div className="grid grid-cols-1 gap-4 @md:grid-cols-2 @2xl:grid-cols-3">
+        <div className="@md:col-span-2 @2xl:col-span-1">
           <label htmlFor={`${formId}-occasion`} className="mb-1 block text-sm font-semibold text-charcoal">
             Occasion
           </label>
@@ -354,7 +198,7 @@ export function CelebrationForm({
             id={`${formId}-occasion`}
             value={occasion}
             onChange={(e) => setOccasion(e.target.value)}
-            className="min-h-[44px] w-full rounded-xl border border-border bg-cream/35 px-3 text-sm text-charcoal"
+            className="min-h-11 w-full min-w-0 rounded-xl border border-border bg-cream/35 px-3 text-base text-charcoal md:text-sm"
           >
             {CELEBRATION_OCCASIONS.map((o) => (
               <option key={o} value={o}>{o}</option>
@@ -368,12 +212,15 @@ export function CelebrationForm({
           <input
             id={`${formId}-date`}
             type="date"
+            required
+            aria-invalid={Boolean(dateError || errors.date)}
             min={minDate}
             value={date}
             onChange={(e) => setDate(e.target.value)}
-            className="min-h-[44px] w-full rounded-xl border border-border bg-cream/35 px-3 text-sm text-charcoal"
+            className="min-h-11 w-full min-w-0 rounded-xl border border-border bg-cream/35 px-3 text-base text-charcoal md:text-sm"
           />
-          <p className="mt-1 text-[11px] text-muted">{formatDateForDisplay(date)}</p>
+          {date && <p className="mt-1 text-xs text-muted">{formatDateForDisplay(date)}</p>}
+          {(dateError || errors.date) && <p className="mt-1 text-xs text-chilli">{dateError || errors.date}</p>}
         </div>
         <div>
           <label htmlFor={`${formId}-guests`} className="mb-1 block text-sm font-semibold text-charcoal">
@@ -382,32 +229,48 @@ export function CelebrationForm({
           <input
             id={`${formId}-guests`}
             type="number"
+            required
+            inputMode="numeric"
+            aria-invalid={Boolean(guestsError || errors.guests)}
             min={1}
             max={100}
             value={guests}
             onChange={(e) => setGuests(e.target.value)}
-            className="min-h-[44px] w-full rounded-xl border border-border bg-cream/35 px-3 text-sm text-charcoal"
+            className="min-h-11 w-full min-w-0 rounded-xl border border-border bg-cream/35 px-3 text-base text-charcoal md:text-sm"
           />
+          {(guestsError || errors.guests) && <p className="mt-1 text-xs text-chilli">{guestsError || errors.guests}</p>}
         </div>
       </div>
 
-      <div className="grid gap-4 sm:grid-cols-2">
+      <div className="grid grid-cols-1 gap-4 @md:grid-cols-2">
         <div>
           <label htmlFor={`${formId}-time`} className="mb-1 block text-sm font-semibold text-charcoal">
             Preferred arrival (IST) *
           </label>
           <select
             id={`${formId}-time`}
-            value={time}
-            disabled={loadingSlots}
+            value={selectedSlot?.time ?? ''}
+            required
+            disabled={!selectedSlot}
             onChange={(e) => setTime(e.target.value)}
-            className="min-h-[44px] w-full rounded-xl border border-border bg-cream/35 px-3 text-sm text-charcoal"
+            className="min-h-11 w-full min-w-0 rounded-xl border border-border bg-cream/35 px-3 text-base text-charcoal md:text-sm"
           >
-            {slots.filter((s) => s.mode !== 'none').map((s) => (
+            {!selectedSlot && <option value="">{loading ? 'Checking times...' : 'No time selected'}</option>}
+            {availability?.slots.filter((s) => s.mode !== 'none').map((s) => (
               <option key={s.time} value={s.time}>{s.label} IST</option>
             ))}
           </select>
-          {!loadingSlots && !time && <p role="status" className="text-sm text-chilli">No times available. Try another day or call the café.</p>}
+          {availError && (
+            <p role="alert" className="mt-1 text-sm text-chilli">
+              {availError}{' '}
+              <button type="button" onClick={refresh} className="min-h-11 font-semibold underline">Retry</button>
+            </p>
+          )}
+          {availability && !selectedSlot && (
+            <p role="status" className="mt-1 text-sm text-chilli">
+              {availability.closedReason || 'No times left. Try another day or call the café.'}
+            </p>
+          )}
           {errors.time && <p className="mt-1 text-xs text-chilli">{errors.time}</p>}
         </div>
         <div>
@@ -417,10 +280,13 @@ export function CelebrationForm({
           <input
             id={`${formId}-email`}
             type="email"
+            aria-invalid={Boolean(errors.email)}
+            autoComplete="email"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
-            className="min-h-[44px] w-full rounded-xl border border-border bg-cream/35 px-3.5 text-sm text-charcoal"
+            className="min-h-11 w-full min-w-0 rounded-xl border border-border bg-cream/35 px-3 text-base text-charcoal md:text-sm"
           />
+          {errors.email && <p className="mt-1 text-xs text-chilli">{errors.email}</p>}
         </div>
       </div>
 
@@ -434,14 +300,14 @@ export function CelebrationForm({
           maxLength={200}
           value={arrangements}
           onChange={(e) => setArrangements(e.target.value)}
-          placeholder="Seating setup, cake timing, group food preference..."
-          className="min-h-[44px] w-full rounded-xl border border-border bg-cream/35 px-3.5 text-sm text-charcoal"
+          placeholder="Seating or cake timing"
+          className="min-h-11 w-full min-w-0 rounded-xl border border-border bg-cream/35 px-3 text-base text-charcoal md:text-sm"
         />
       </div>
 
       <div>
         <label htmlFor={`${formId}-notes`} className="mb-1 block text-sm font-semibold text-charcoal">
-          Additional notes (private, not included in WhatsApp links)
+          Private notes (excluded from WhatsApp)
         </label>
         <textarea
           id={`${formId}-notes`}
@@ -449,34 +315,38 @@ export function CelebrationForm({
           maxLength={400}
           value={notes}
           onChange={(e) => setNotes(e.target.value)}
-          className="w-full rounded-xl border border-border bg-cream/35 px-3.5 py-2 text-sm text-charcoal"
+          className="w-full rounded-xl border border-border bg-cream/35 px-3 py-2 text-base text-charcoal md:text-sm"
         />
       </div>
 
       {channel === 'whatsapp' && previewText && (
-        <pre className="max-h-36 overflow-auto rounded-xl border border-border bg-cream/55 p-3 text-xs whitespace-pre-wrap text-charcoal/85">
+        <pre className="max-h-36 overflow-auto rounded-xl border border-border bg-cream/55 p-3 text-xs whitespace-pre-wrap [overflow-wrap:anywhere] text-charcoal/85">
           {previewText}
         </pre>
       )}
 
-      <p className="text-xs text-muted">
-        All celebration enquiries are saved as pending requests and depend on cafe confirmation.
+      <p className="text-xs leading-relaxed text-muted">
+        {instantEligible
+          ? 'This time is eligible for instant confirmation. Check your receipt for the final status.'
+          : 'The café will review your request and confirm availability.'}{' '}
+        Read our <Link href="/privacy" className="font-semibold text-chilli underline">Privacy Policy</Link> and{' '}
+        <Link href="/reservation-terms" className="font-semibold text-chilli underline">Reservation Terms</Link>.
       </p>
 
-      <div className="flex flex-wrap gap-3">
+      <div className="flex flex-col gap-3 @md:flex-row @md:flex-wrap">
         <button
           type="submit"
-          disabled={saving || loadingSlots || !date || !time}
-          className={`inline-flex min-h-[46px] items-center gap-2 rounded-xl px-6 py-2.5 text-sm font-bold text-warm-white disabled:opacity-60 ${
+          disabled={saving || !selectedSlot}
+          className={`inline-flex min-h-12 items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-base font-bold text-warm-white disabled:opacity-60 ${
             channel === 'whatsapp' ? 'bg-whatsapp hover:bg-whatsapp-dark' : 'bg-chilli hover:bg-chilli-dark'
           }`}
         >
           {saving && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
-          <span>{channel === 'whatsapp' ? 'Save WhatsApp request' : 'Send celebration enquiry'}</span>
+          <span>{channel === 'whatsapp' ? 'Save WhatsApp request' : instantEligible ? 'Confirm table' : 'Send celebration enquiry'}</span>
         </button>
         <a
           href={`tel:${phoneE164}`}
-          className="inline-flex min-h-[46px] items-center gap-2 rounded-xl border border-border bg-cream px-4 py-2 text-sm font-semibold text-charcoal"
+          className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl border border-border bg-cream px-4 py-2 text-sm font-semibold text-charcoal"
         >
           <Phone className="h-4 w-4 text-chilli" aria-hidden="true" />
           <span>Call Cafe</span>

@@ -92,6 +92,49 @@ export function listDiningTables(db: DatabaseSync = getDb()): DiningTableRecord[
   return rows.map(mapTable);
 }
 
+type AffectedBooking = {
+  id: string;
+  version: number;
+  referenceCode: string;
+  name: string;
+  date: string;
+  timeLabel: string;
+  guests: number;
+};
+
+export class TableBookingConflict extends Error {
+  constructor(readonly affected: AffectedBooking[]) {
+    super('Reassign or resolve the affected bookings in the diary before changing these tables.');
+  }
+}
+
+// Check under the same write lock as the edit. Include pending requests only if
+// they actually hold tables, and use active allocations rather than past assignments.
+function checkTableBookings(
+  db: DatabaseSync,
+  tableId: string,
+  conflicts: (guests: number, assigned: string[], otherSeats: number) => boolean,
+) {
+  const rows = db.prepare(`
+    SELECT r.id, r.version, r.reference_code AS referenceCode, r.name,
+           r.reservation_date AS date, r.arrival_time_label AS timeLabel, r.guests,
+           json_group_array(a.table_id) AS tableIds,
+           SUM(CASE WHEN a.table_id != target.table_id THEN t.max_capacity ELSE 0 END) AS otherSeats
+    FROM reservation_allocations target
+    JOIN reservations r ON r.id = target.reservation_id
+    JOIN reservation_allocations a ON a.reservation_id = r.id AND a.status = 'active'
+    JOIN dining_tables t ON t.id = a.table_id
+    WHERE target.table_id = ? AND target.status = 'active' AND target.end_utc > ?
+      AND r.status IN ('confirmed', 'pending')
+    GROUP BY r.id ORDER BY r.start_utc
+  `).all(tableId, new Date().toISOString()) as Array<AffectedBooking & { tableIds: string; otherSeats: number }>;
+  const affected: AffectedBooking[] = [];
+  for (const { tableIds, otherSeats, ...booking } of rows) {
+    if (conflicts(booking.guests, JSON.parse(tableIds), otherSeats)) affected.push(booking);
+  }
+  if (affected.length) throw new TableBookingConflict(affected);
+}
+
 export function upsertDiningTable(input: {
   id?: string;
   code: string;
@@ -100,6 +143,7 @@ export function upsertDiningTable(input: {
   maxCapacity: number;
   seatingArea: SeatingArea;
   isActive: boolean;
+  acknowledgeAffected?: boolean;
   outOfServiceReason?: string | null;
   sortOrder?: number;
 }): DiningTableRecord {
@@ -111,6 +155,12 @@ export function upsertDiningTable(input: {
       .get(id) as { id: string } | undefined;
 
     if (existing) {
+      checkTableBookings(db, id, (guests, assigned, otherSeats) => {
+        if (!input.isActive && !input.acknowledgeAffected) return true;
+        // A joined party uses the combination's minimum, not each member's.
+        if (assigned.length > 1) return guests > input.maxCapacity + otherSeats;
+        return guests < input.minCapacity || guests > input.maxCapacity;
+      });
       db.prepare(`
         UPDATE dining_tables
         SET code = ?, label = ?, min_capacity = ?, max_capacity = ?,
@@ -157,15 +207,20 @@ export function upsertDiningTable(input: {
 }
 
 export function deleteDiningTable(id: string): { ok: true } | { ok: false; code: 'not_found' | 'in_use' } {
-  const db = getDb();
-  const exists = db.prepare('SELECT id FROM dining_tables WHERE id = ?').get(id);
-  if (!exists) return { ok: false, code: 'not_found' };
-  const alloc = db
-    .prepare("SELECT COUNT(*) AS c FROM reservation_allocations WHERE table_id = ? AND status = 'active'")
-    .get(id) as { c: number };
-  if (Number(alloc.c) > 0) return { ok: false, code: 'in_use' };
-  db.prepare('DELETE FROM dining_tables WHERE id = ?').run(id);
-  return { ok: true };
+  return runInTransaction((db) => {
+    // Released allocations retain their foreign key. Deleting an unused
+    // member would also silently change the approved layout via ON DELETE CASCADE.
+    const table = db.prepare(`
+      SELECT EXISTS (SELECT 1 FROM reservation_allocations WHERE table_id = t.id)
+          OR EXISTS (SELECT 1 FROM table_combination_members WHERE table_id = t.id)
+          OR EXISTS (SELECT 1 FROM service_exceptions WHERE table_id = t.id) AS inUse
+      FROM dining_tables t WHERE t.id = ?
+    `).get(id) as { inUse: number } | undefined;
+    if (!table) return { ok: false, code: 'not_found' };
+    if (table.inUse) return { ok: false, code: 'in_use' };
+    db.prepare('DELETE FROM dining_tables WHERE id = ?').run(id);
+    return { ok: true };
+  });
 }
 
 export function listTableCombinations(db: DatabaseSync = getDb()): TableCombinationRecord[] {
@@ -196,6 +251,23 @@ export function listTableCombinations(db: DatabaseSync = getDb()): TableCombinat
   }));
 }
 
+// Allocations identify a physical set, so another approved layout with the
+// same members may still seat a group after an edit or deletion.
+function checkCombinationBookings(
+  db: DatabaseSync,
+  existing: TableCombinationRecord,
+  remaining: Pick<TableCombinationRecord, 'memberTableIds' | 'isActive' | 'minCapacity' | 'maxCapacity'>[],
+) {
+  const members = existing.memberTableIds;
+  if (!existing.isActive || members.length < 2) return;
+  const sameTables = (ids: string[]) => ids.length === members.length && ids.every(t => members.includes(t));
+  const options = remaining.filter(c => c.isActive && sameTables(c.memberTableIds));
+  checkTableBookings(db, members[0], (guests, assigned) =>
+    sameTables(assigned) && guests >= existing.minCapacity && guests <= existing.maxCapacity &&
+    !options.some(c => guests >= c.minCapacity && guests <= c.maxCapacity),
+  );
+}
+
 export function upsertTableCombination(input: {
   id?: string;
   code: string;
@@ -211,15 +283,22 @@ export function upsertTableCombination(input: {
   if (uniqueMembers.length < 2) {
     throw new Error('A table combination must include at least 2 distinct physical tables.');
   }
+  if (!Number.isSafeInteger(input.minCapacity) || input.minCapacity < 1 ||
+      !Number.isSafeInteger(input.maxCapacity) || input.maxCapacity < input.minCapacity) {
+    throw new Error('Invalid combination capacity range.');
+  }
 
   return runInTransaction((db) => {
     const id = input.id || `cmb-${crypto.randomUUID().slice(0, 8)}`;
     const now = new Date().toISOString();
-    const existing = db
-      .prepare('SELECT id FROM table_combinations WHERE id = ?')
-      .get(id);
+    const combinations = input.id ? listTableCombinations(db) : [];
+    const existing = combinations.find(c => c.id === id);
 
     if (existing) {
+      checkCombinationBookings(db, existing, [
+        ...combinations.filter(c => c.id !== id),
+        { ...input, memberTableIds: uniqueMembers },
+      ]);
       db.prepare(`
         UPDATE table_combinations
         SET code = ?, label = ?, min_capacity = ?, max_capacity = ?,
@@ -268,9 +347,14 @@ export function upsertTableCombination(input: {
 }
 
 export function deleteTableCombination(id: string): boolean {
-  const db = getDb();
-  const res = db.prepare('DELETE FROM table_combinations WHERE id = ?').run(id);
-  return Number(res.changes) > 0;
+  return runInTransaction((db) => {
+    const combinations = listTableCombinations(db);
+    const existing = combinations.find(c => c.id === id);
+    if (!existing) return false;
+    checkCombinationBookings(db, existing, combinations.filter(c => c.id !== id));
+    db.prepare('DELETE FROM table_combinations WHERE id = ?').run(id);
+    return true;
+  });
 }
 
 export function listServiceHours(db: DatabaseSync = getDb()): ServiceHourRecord[] {
@@ -286,7 +370,18 @@ export function listServiceHours(db: DatabaseSync = getDb()): ServiceHourRecord[
   }));
 }
 
-export function updateServiceHours(hours: ServiceHourRecord[]): ServiceHourRecord[] {
+export function isServiceHour(value: unknown): value is ServiceHourRecord {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const h = value as Partial<ServiceHourRecord>;
+  return typeof h.dayOfWeek === 'number' && Number.isInteger(h.dayOfWeek) &&
+    h.dayOfWeek >= 0 && h.dayOfWeek <= 6 && typeof h.isOpen === 'boolean' &&
+    typeof h.opensLocal === 'string' && isValidTimeFormat(h.opensLocal) &&
+    typeof h.closesLocal === 'string' && isValidTimeFormat(h.closesLocal) &&
+    typeof h.lastArrivalLocal === 'string' && isValidTimeFormat(h.lastArrivalLocal) &&
+    h.opensLocal <= h.lastArrivalLocal && h.lastArrivalLocal < h.closesLocal;
+}
+
+export function updateServiceHours(hours: ServiceHourRecord[], transaction?: DatabaseSync): ServiceHourRecord[] {
   return runInTransaction((db) => {
     const now = new Date().toISOString();
     const stmt = db.prepare(`
@@ -300,17 +395,7 @@ export function updateServiceHours(hours: ServiceHourRecord[]): ServiceHourRecor
         updated_at = excluded.updated_at
     `);
     for (const h of hours) {
-      if (
-        !Number.isInteger(h.dayOfWeek) ||
-        h.dayOfWeek < 0 ||
-        h.dayOfWeek > 6 ||
-        !isValidTimeFormat(h.opensLocal) ||
-        !isValidTimeFormat(h.closesLocal) ||
-        !isValidTimeFormat(h.lastArrivalLocal) ||
-        h.opensLocal >= h.closesLocal || h.lastArrivalLocal < h.opensLocal || h.lastArrivalLocal >= h.closesLocal
-      ) {
-        throw new Error('Invalid service hours entry.');
-      }
+      if (!isServiceHour(h)) throw new Error('Invalid service hours entry.');
       stmt.run(
         h.dayOfWeek,
         h.isOpen ? 1 : 0,
@@ -321,7 +406,7 @@ export function updateServiceHours(hours: ServiceHourRecord[]): ServiceHourRecor
       );
     }
     return listServiceHours(db);
-  });
+  }, transaction);
 }
 
 export function listServiceExceptions(
@@ -444,6 +529,7 @@ export function getActiveBookingPolicy(db: DatabaseSync = getDb()): BookingPolic
 export function createBookingPolicyVersion(
   input: Omit<BookingPolicyRecord, 'version' | 'createdAt'>,
   actorUserId: string,
+  transaction?: DatabaseSync,
 ): BookingPolicyRecord {
   return runInTransaction((db) => {
     const current = getActiveBookingPolicy(db);
@@ -474,7 +560,7 @@ export function createBookingPolicyVersion(
       now,
     );
     return getActiveBookingPolicy(db);
-  });
+  }, transaction);
 }
 
 export function resolveEffectiveScheduleForDate(

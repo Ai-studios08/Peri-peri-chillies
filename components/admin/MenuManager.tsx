@@ -40,14 +40,13 @@ interface MenuDraftForm {
 }
 
 export function MenuManager({ initialItems, mediaAssets }: MenuManagerProps) {
-  const firstImg = '';
   const emptyForm: MenuDraftForm = {
     name: '',
     category: 'Coffee',
     description: '',
     priceINR: '',
     diet: 'veg',
-    image: firstImg,
+    image: '',
     assetId: '',
     alt: '',
     featuredOnHome: false,
@@ -170,8 +169,10 @@ export function MenuManager({ initialItems, mediaAssets }: MenuManagerProps) {
       }
       setItems((prev) => prev.filter((item) => item.id !== deleteTarget.id));
       setFeedback({ kind: 'ok', text: `Deleted "${deleteTarget.name}".` });
-      setDeleteTarget(null);
+    } catch {
+      setFeedback({ kind: 'err', text: 'Could not confirm deletion. Refresh before retrying.' });
     } finally {
+      setDeleteTarget(null);
       setDeleting(false);
     }
   };
@@ -179,6 +180,7 @@ export function MenuManager({ initialItems, mediaAssets }: MenuManagerProps) {
   const runCsvImport = async (dryRun: boolean) => {
     setSaving(true);
     setCsvError(null);
+    setCsvPreview(null);
     try {
       const res = await fetch('/api/admin/menu/import', {
         method: 'POST',
@@ -201,6 +203,8 @@ export function MenuManager({ initialItems, mediaAssets }: MenuManagerProps) {
         setCsvPreview(null);
         setFeedback({ kind: 'ok', text: `Imported ${data.importedCount} menu row(s).` });
       }
+    } catch {
+      setCsvError(dryRun ? 'Could not preview this CSV. Try again.' : 'Could not confirm the import. Check the menu before retrying.');
     } finally {
       setSaving(false);
     }
@@ -208,9 +212,9 @@ export function MenuManager({ initialItems, mediaAssets }: MenuManagerProps) {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex flex-1 flex-wrap gap-2.5">
-          <div className="relative w-full sm:max-w-xs">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex min-w-0 flex-auto flex-wrap gap-2.5">
+          <div className="relative w-full sm:max-w-sm">
             <label htmlFor="admin-menu-search" className="sr-only">Search menu items</label>
             <Search className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-muted" aria-hidden="true" />
             <input
@@ -268,7 +272,9 @@ export function MenuManager({ initialItems, mediaAssets }: MenuManagerProps) {
 
       {filtered.length === 0 ? (
         <div className="rounded-2xl border border-border bg-warm-white p-10 text-center text-sm text-muted">
-          No menu items yet. Add confirmed dishes manually or import a CSV matching <code>docs/menu-template.csv</code>.
+          {items.length ? 'No dishes match these filters.' : (
+            <>No menu items yet. Add dishes or import a CSV matching <code>docs/menu-template.csv</code>.</>
+          )}
         </div>
       ) : (
         <div tabIndex={0} role="region" aria-labelledby="menu-table-caption" className="admin-table-wrapper">
@@ -395,12 +401,12 @@ export function MenuManager({ initialItems, mediaAssets }: MenuManagerProps) {
             <label htmlFor="m-allergen" className="mb-1 block text-xs font-semibold">Allergen notes (optional)</label>
             <input id="m-allergen" value={form.allergenNotes} onChange={(e) => setForm((f) => ({ ...f, allergenNotes: e.target.value }))} className="min-h-[42px] w-full rounded-xl border border-border px-3 text-sm" />
           </div>
-          <div className="flex flex-wrap gap-5 pt-1 text-sm">
+          <div className="flex flex-wrap gap-x-5 gap-y-1 pt-1 text-sm">
             <label className="inline-flex items-center gap-2"><input type="checkbox" checked={form.approved} onChange={(e) => setForm((f) => ({ ...f, approved: e.target.checked }))} className="h-4 w-4 accent-chilli" /> Owner approved (published)</label>
             <label className="inline-flex items-center gap-2"><input type="checkbox" checked={form.isAvailable} onChange={(e) => setForm((f) => ({ ...f, isAvailable: e.target.checked }))} className="h-4 w-4 accent-chilli" /> Available today</label>
             <label className="inline-flex items-center gap-2"><input type="checkbox" checked={form.featuredOnHome} onChange={(e) => setForm((f) => ({ ...f, featuredOnHome: e.target.checked }))} className="h-4 w-4 accent-chilli" /> Feature on home</label>
           </div>
-          <div className="flex justify-end gap-2.5 border-t border-border pt-4">
+          <div className="flex flex-wrap justify-end gap-2.5 border-t border-border pt-4">
             <button type="button" onClick={() => setModalOpen(false)} className="min-h-[42px] rounded-xl border border-border bg-cream px-4 text-sm font-semibold">Cancel</button>
             <button type="submit" disabled={saving} className="inline-flex min-h-[42px] items-center gap-2 rounded-xl bg-chilli px-5 text-sm font-bold text-warm-white">
               {saving && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />} Save Item
@@ -412,10 +418,21 @@ export function MenuManager({ initialItems, mediaAssets }: MenuManagerProps) {
       <AdminModal open={csvOpen} title="Import menu from CSV" subtitle="Matches docs/menu-template.csv. Preview validates every row before writing." maxWidthClass="max-w-[680px]" onClose={() => setCsvOpen(false)}>
         <div className="space-y-4">
           {csvError && <p role="alert" className="rounded-xl border border-chilli/30 bg-chilli/5 px-3 py-2 text-sm text-chilli">{csvError}</p>}
-          <textarea rows={7} value={csvText} onChange={(e) => setCsvText(e.target.value)} className="w-full rounded-xl border border-border p-3 font-mono text-xs" />
+          <textarea
+            aria-label="Menu CSV"
+            rows={7}
+            value={csvText}
+            disabled={saving}
+            onChange={(e) => {
+              setCsvText(e.target.value);
+              setCsvPreview(null);
+              setCsvError(null);
+            }}
+            className="w-full rounded-xl border border-border p-3 font-mono text-xs"
+          />
           <div className="flex flex-wrap gap-2">
             <button type="button" disabled={saving} onClick={() => runCsvImport(true)} className="min-h-[40px] rounded-lg border border-border bg-cream px-4 text-xs font-bold">Preview & validate</button>
-            <button type="button" disabled={saving || !csvPreview || csvPreview.some((r) => r.error)} onClick={() => runCsvImport(false)} className="min-h-[40px] rounded-lg bg-chilli px-4 text-xs font-bold text-warm-white disabled:opacity-50">Import valid rows</button>
+            <button type="button" disabled={saving || Boolean(csvError) || !csvPreview?.length || csvPreview.some((r) => r.error)} onClick={() => runCsvImport(false)} className="min-h-[40px] rounded-lg bg-chilli px-4 text-xs font-bold text-warm-white disabled:opacity-50">Import valid rows</button>
           </div>
           {csvPreview && (
             <ul className="max-h-48 space-y-1.5 overflow-y-auto text-xs">
