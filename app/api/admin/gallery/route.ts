@@ -9,29 +9,29 @@ import {
 } from '@/lib/repositories/content';
 
 export async function GET(req: NextRequest) {
-  const auth = requireApiPermission(req, 'gallery:manage');
+  const auth = await requireApiPermission(req, 'gallery:manage');
   if (!auth.ok) return auth.response;
 
-  return NextResponse.json({ items: listAllGalleryPhotos() });
+  return NextResponse.json({ items: await listAllGalleryPhotos() });
 }
 
 export async function POST(req: NextRequest) {
   const guardError = guardMutationRequest(req);
   if (guardError) return guardError;
 
-  const auth = requireApiPermission(req, 'gallery:manage');
+  const auth = await requireApiPermission(req, 'gallery:manage');
   if (!auth.ok) return auth.response;
 
   const bodyResult = await readJsonBody(req);
   if (!bodyResult.ok) return bodyResult.response;
 
-  const parsed = validateGalleryInput(bodyResult.data);
+  const parsed = await validateGalleryInput(bodyResult.data);
   if (!parsed.ok) {
     return NextResponse.json({ error: parsed.error }, { status: 400 });
   }
 
-  const created = createGalleryPhoto(parsed.data);
-  recordAuditEvent({
+  const created = await createGalleryPhoto(parsed.data);
+  await recordAuditEvent({
     actorUserId: auth.session.user.id,
     actorEmail: auth.session.user.email,
     action: 'admin.gallery.create',

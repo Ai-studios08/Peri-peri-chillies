@@ -79,9 +79,9 @@ function parseHours(value: unknown) {
   return value;
 }
 
-function parseSettings(raw: unknown) {
+async function parseSettings(raw: unknown) {
   if (!isObject(raw)) throw new InvalidSettings('Invalid café settings.');
-  const parsed = validateCafeSettingsInput({ ...getCafeSettings(), ...raw });
+  const parsed = validateCafeSettingsInput({ ...await getCafeSettings(), ...raw });
   if (!parsed.ok) throw new InvalidSettings(parsed.error);
   return parsed.data;
 }
@@ -91,42 +91,42 @@ function parseContent(raw: unknown) {
   return raw;
 }
 
-function save(section: Section, body: Record<string, unknown>, actor: SessionUser) {
+async function save(section: Section, body: Record<string, unknown>, actor: SessionUser) {
   const all = section === 'all';
   const schedule = all || section === 'policies';
   const audit = { actorUserId: actor.id, actorEmail: actor.email };
 
   // Read PATCH defaults under the same write lock as the updates and their audit records.
-  return runInTransaction(db => {
-    const settings = all || section === 'settings' ? parseSettings(all ? body.settings : body) : undefined;
+  return await runInTransaction(async db => {
+    const settings = all || section === 'settings' ? await parseSettings(all ? body.settings : body) : undefined;
     const content = all || section === 'content' ? parseContent(all ? body.content : body) : undefined;
     const hours = all || (schedule && 'serviceHours' in body) ? parseHours(body.serviceHours) : undefined;
-    const current = schedule ? getActiveBookingPolicy(db) : undefined;
+    const current = schedule ? await getActiveBookingPolicy(db) : undefined;
     const patch = current && (all || 'policy' in body) ? parsePolicy(body.policy, current) : undefined;
     if (schedule && !hours && !patch) throw new InvalidSettings('Specify a policy or service hours.');
 
-    const updated = settings && updateCafeSettings(settings, db);
+    const updated = settings && await updateCafeSettings(settings, db);
     if (updated) {
-      recordAuditEvent({
+      await recordAuditEvent({
         ...audit, action: 'admin.settings.update', entityType: 'cafe_settings', entityId: '1',
         summary: `Updated cafe settings (menuApproved=${updated.menuApproved}, whatsappConfirmed=${updated.whatsappConfirmed}, inventoryEnabled=${updated.inventoryEnabled}, publicLaunch=${updated.publicLaunchApproved})`,
       });
     }
 
     const policy = current && patch && policyChanged(patch, current)
-      ? createBookingPolicyVersion(patch, actor.id, db)
+      ? await createBookingPolicyVersion(patch, actor.id, db)
       : current;
-    const serviceHours = hours ? updateServiceHours(hours, db) : schedule ? listServiceHours(db) : undefined;
+    const serviceHours = hours ? await updateServiceHours(hours, db) : schedule ? await listServiceHours(db) : undefined;
     if (policy) {
-      recordAuditEvent({
+      await recordAuditEvent({
         ...audit, action: 'admin.policies.update', entityType: 'booking_policy', entityId: String(policy.version),
         summary: `Updated service hours / policy v${policy.version} (instant=${policy.allowInstantConfirmation}, dur=${policy.diningDurationMin}m, buf=${policy.turnoverBufferMin}m)`,
       });
     }
 
-    const copy = content && updateSiteContent(content, actor.id, db);
+    const copy = content && await updateSiteContent(content, actor.id, db);
     if (copy) {
-      recordAuditEvent({
+      await recordAuditEvent({
         ...audit, action: 'admin.content.update', entityType: 'site_content', entityId: 'homepage',
         summary: 'Updated editable homepage/footer copy',
       });
@@ -139,7 +139,7 @@ function save(section: Section, body: Record<string, unknown>, actor: SessionUse
 export async function handleSettingsSave(req: NextRequest, section: Section) {
   const guardError = guardMutationRequest(req);
   if (guardError) return guardError;
-  const auth = requireApiPermission(req, section === 'content' ? 'content:manage' : 'settings:manage');
+  const auth = await requireApiPermission(req, section === 'content' ? 'content:manage' : 'settings:manage');
   if (!auth.ok) return auth.response;
   if (section === 'all' && !hasPermission(auth.session.user.role, 'content:manage')) {
     return NextResponse.json({ error: 'Content permission required.' }, { status: 403 });
@@ -148,7 +148,7 @@ export async function handleSettingsSave(req: NextRequest, section: Section) {
   if (!body.ok) return body.response;
 
   try {
-    return NextResponse.json(save(section, body.data, auth.session.user));
+    return NextResponse.json(await save(section, body.data, auth.session.user));
   } catch (error) {
     if (error instanceof InvalidSettings) {
       return NextResponse.json({ error: error.message }, { status: 400 });

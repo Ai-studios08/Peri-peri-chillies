@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
-import fs from 'node:fs';
+import { writeMedia, hasBucket } from './objects';
 import path from 'node:path';
-import sharp from 'sharp';
+import sharp from 'cafe-image-engine';
 import { prepareVariants } from './variants.mjs';
 import { getDb, runInTransaction } from '@/lib/db';
 import type { MediaApprovalStatus } from '@/lib/constants';
@@ -79,44 +79,44 @@ function sanitizeFilename(raw: string): string {
     .slice(0, 120);
 }
 
-export function countAssetReferences(id: string): number {
+export async function countAssetReferences(id: string): Promise<number> {
   const db = getDb();
   const menu = Number(
-    (db.prepare('SELECT COUNT(*) AS c FROM menu_items WHERE asset_id = ?').get(id) as { c: number }).c,
+    (await db.prepare('SELECT COUNT(*) AS c FROM menu_items WHERE asset_id = ?').get(id) as { c: number }).c,
   );
   const gallery = Number(
-    (db.prepare('SELECT COUNT(*) AS c FROM gallery_photos WHERE asset_id = ?').get(id) as { c: number }).c,
+    (await db.prepare('SELECT COUNT(*) AS c FROM gallery_photos WHERE asset_id = ?').get(id) as { c: number }).c,
   );
   const placements = Number(
-    (db.prepare('SELECT COUNT(*) AS c FROM media_placements WHERE asset_id = ?').get(id) as { c: number }).c,
+    (await db.prepare('SELECT COUNT(*) AS c FROM media_placements WHERE asset_id = ?').get(id) as { c: number }).c,
   );
   return menu + gallery + placements;
 }
 
-export function listMediaAssets(status?: MediaApprovalStatus): MediaAssetRecord[] {
+export async function listMediaAssets(status?: MediaApprovalStatus): Promise<MediaAssetRecord[]> {
   const db = getDb();
-  const rows = db.prepare(`
+  const rows = await db.prepare(`
     SELECT m.*,
       (SELECT count(*) FROM menu_items WHERE asset_id=m.id) +
       (SELECT count(*) FROM gallery_photos WHERE asset_id=m.id) +
       (SELECT count(*) FROM media_placements WHERE asset_id=m.id) AS refs
-    FROM media_assets m WHERE (? IS NULL OR approval_status = ?) ORDER BY created_at DESC
+    FROM media_assets m WHERE (CAST(? AS TEXT) IS NULL OR approval_status = ?) ORDER BY created_at DESC
   `).all(status ?? null, status ?? null);
   return rows.map(row => mapMediaRow(row, Number(row.refs)));
 }
 
-export function getMediaAssetById(id: string): MediaAssetRecord | null {
+export async function getMediaAssetById(id: string): Promise<MediaAssetRecord | null> {
   const db = getDb();
-  const row = db
+  const row = await db
     .prepare('SELECT * FROM media_assets WHERE id = ?')
     .get(id) as Record<string, unknown> | undefined;
-  return row ? mapMediaRow(row, countAssetReferences(id)) : null;
+  return row ? mapMediaRow(row, await countAssetReferences(id)) : null;
 }
 
 export function resolveDerivativeFilePath(asset: MediaAssetRecord): string | null {
   if (!asset.storageKey) return null;
   const fullPath = path.join(getOriginalsDir(), 'derivatives', `${asset.storageKey}-v${asset.version}.webp`);
-  return fs.existsSync(fullPath) ? fullPath : null;
+  return fullPath;
 }
 
 export async function ingestMediaUpload(input: {
@@ -168,8 +168,6 @@ export async function ingestMediaUpload(input: {
   const storageKey = `${id}-${crypto.randomBytes(6).toString('hex')}`;
   const originalsDir = getOriginalsDir();
   const derivDir = path.join(originalsDir, 'derivatives');
-  fs.mkdirSync(originalsDir, { recursive: true });
-  fs.mkdirSync(derivDir, { recursive: true });
 
   // Strip EXIF/metadata and create a safe versioned WebP derivative stored OUTSIDE public/.
   const derivativeBuffer = await sharp(input.bytes, { limitInputPixels: MAX_PIXEL_COUNT })
@@ -181,7 +179,8 @@ export async function ingestMediaUpload(input: {
   const outMeta = await sharp(derivativeBuffer).metadata();
   const sha256 = crypto.createHash('sha256').update(derivativeBuffer).digest('hex');
 
-  await prepareVariants(originalsDir, input.bytes, sha256, outMeta.width ?? width);
+  await prepareVariants(originalsDir, input.bytes, sha256, outMeta.width ?? width,
+    hasBucket() ? writeMedia : undefined);
   const safeOrigExt =
     input.mimeType === 'image/png'
       ? '.png'
@@ -191,17 +190,13 @@ export async function ingestMediaUpload(input: {
           ? '.avif'
           : '.jpg';
 
-  fs.writeFileSync(path.join(originalsDir, `${storageKey}${safeOrigExt}`), input.bytes, {
-    mode: 0o600,
-  });
-  fs.writeFileSync(path.join(derivDir, `${storageKey}-v1.webp`), derivativeBuffer, {
-    mode: 0o600,
-  });
+  await writeMedia(originalsDir, path.join(originalsDir, `${storageKey}${safeOrigExt}`), input.bytes, input.mimeType);
+  await writeMedia(originalsDir, path.join(derivDir, storageKey + '-v1.webp'), derivativeBuffer, 'image/webp');
 
   const publicApiUrl = `/api/media/${id}`;
   const now = new Date().toISOString();
   const db = getDb();
-  db.prepare(`
+  await db.prepare(`
     INSERT INTO media_assets (
       id, original_filename, mime_type, byte_size, width, height, sha256,
       alt_text, source_credit, rights_note, approval_status, storage_key,
@@ -228,10 +223,10 @@ export async function ingestMediaUpload(input: {
     input.rightsNote?.trim().slice(0, 240) || null,
   );
 
-  return { ok: true, asset: getMediaAssetById(id)! };
+  return { ok: true, asset: (await getMediaAssetById(id))! };
 }
 
-export function updateMediaAssetApproval(
+export async function updateMediaAssetApproval(
   id: string,
   input: {
     altText?: string;
@@ -240,9 +235,9 @@ export function updateMediaAssetApproval(
     approvalStatus?: MediaApprovalStatus;
     actorUserId: string;
   },
-): MediaAssetRecord | null {
-  return runInTransaction((db) => {
-    const existing = getMediaAssetById(id);
+): Promise<MediaAssetRecord | null> {
+  return await runInTransaction(async (db) => {
+    const existing = await getMediaAssetById(id);
     if (!existing) return null;
     const altText = input.altText !== undefined ? input.altText.trim() : existing.altText;
     const sourceCredit =
@@ -256,28 +251,28 @@ export function updateMediaAssetApproval(
     const approvedBy = status === 'approved' ? input.actorUserId : null;
     const approvedAt = status === 'approved' ? now : null;
 
-    db.prepare(`
+    await db.prepare(`
       UPDATE media_assets
       SET alt_text = ?, source_credit = ?, rights_note = ?, approval_status = ?,
           approved_by = ?, approved_at = ?, updated_at = ?
       WHERE id = ?
     `).run(altText, sourceCredit, rightsNote, status, approvedBy, approvedAt, now, id);
-    return getMediaAssetById(id);
+    return await getMediaAssetById(id);
   });
 }
 
-export function deleteMediaAsset(
+export async function deleteMediaAsset(
   id: string,
-): { ok: true } | { ok: false; code: 'not_found' | 'in_use'; referenceCount?: number } {
-  return runInTransaction(() => {
-    const existing = getMediaAssetById(id);
+): Promise<{ ok: true } | { ok: false; code: 'not_found' | 'in_use'; referenceCount?: number }> {
+  return await runInTransaction(async () => {
+    const existing = await getMediaAssetById(id);
     if (!existing) return { ok: false, code: 'not_found' };
-    const refs = countAssetReferences(id);
+    const refs = await countAssetReferences(id);
     if (refs > 0) {
       return { ok: false, code: 'in_use', referenceCount: refs };
     }
     const db = getDb();
-    db.prepare('DELETE FROM media_assets WHERE id = ?').run(id);
+    await db.prepare('DELETE FROM media_assets WHERE id = ?').run(id);
     // Shared content-addressed variants are retained for backup and rollback.
     return { ok: true };
   });

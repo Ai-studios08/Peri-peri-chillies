@@ -16,12 +16,12 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const session = getSessionFromRequest(req);
+  const session = await getSessionFromRequest(req);
   const rawToken = req.cookies.get(SESSION_COOKIE_NAME)?.value;
-  revokeSessionByToken(rawToken);
+  await revokeSessionByToken(rawToken);
 
   if (session) {
-    recordAuditEvent({
+    await recordAuditEvent({
       actorUserId: session.user.id,
       actorEmail: session.user.email,
       action: 'auth.logout',

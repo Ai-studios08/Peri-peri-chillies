@@ -27,7 +27,7 @@ export default async function ReservationPage({
   const sp = await searchParams;
   const initialOccasion = resolveOccasionFromParam(sp.occasion);
   const session = await getCurrentSession();
-  const settings = getCafeSettings();
+  const settings = await getCafeSettings();
 
   const initialUser = session
     ? {

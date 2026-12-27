@@ -12,9 +12,9 @@ export default async function AdminReservationsPage() {
   if (!session) return null;
 
   const todayIst = getTodayKolkataDateString();
-  const paged = listReservationsPaginated({ date: todayIst, page: 1, pageSize: 25 });
-  const tables = listDiningTables();
-  const policy = getActiveBookingPolicy();
+  const paged = await listReservationsPaginated({ date: todayIst, page: 1, pageSize: 25 });
+  const tables = await listDiningTables();
+  const policy = await getActiveBookingPolicy();
 
   return (
     <div className="space-y-6">

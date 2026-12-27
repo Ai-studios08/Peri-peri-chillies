@@ -11,7 +11,7 @@ export default async function AdminUsersPage() {
     return null;
   }
 
-  const users = listUserPage();
+  const users = await listUserPage();
 
   return (
     <div className="space-y-6">

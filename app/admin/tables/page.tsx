@@ -28,9 +28,9 @@ export default async function AdminTablesPage() {
       </header>
 
       <TablesManager
-        initialTables={listDiningTables()}
-        initialCombinations={listTableCombinations()}
-        initialExceptions={listServiceExceptions()}
+        initialTables={await listDiningTables()}
+        initialCombinations={await listTableCombinations()}
+        initialExceptions={await listServiceExceptions()}
       />
     </div>
   );

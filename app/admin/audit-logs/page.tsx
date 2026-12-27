@@ -10,7 +10,7 @@ export default async function AdminAuditLogsPage() {
     return null;
   }
 
-  const logs = listAuditLogs(150);
+  const logs = await listAuditLogs(150);
 
   return (
     <div className="space-y-6">

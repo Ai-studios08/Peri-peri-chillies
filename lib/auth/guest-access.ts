@@ -18,10 +18,10 @@ function isCookieSecure(): boolean {
  * Issues a cryptographically random revocable capability token scoped strictly
  * to one reservation ID. Only its SHA-256 digest is stored in SQLite.
  */
-export function issueGuestAccessToken(
+export async function issueGuestAccessToken(
   reservationId: string,
   scope: 'receipt' | 'manage' = 'manage',
-): { token: string; expiresAt: string; id: string } {
+): Promise<{ token: string; expiresAt: string; id: string }> {
   const db = getDb();
   const id = crypto.randomUUID();
   const token = generateOpaqueToken(32);
@@ -31,7 +31,7 @@ export function issueGuestAccessToken(
     now.getTime() + TOKEN_TTL_DAYS * 86_400_000,
   ).toISOString();
 
-  db.prepare(`
+  await db.prepare(`
     INSERT INTO guest_access_tokens (
       id, reservation_id, token_hash, scope, expires_at, revoked_at, created_at, last_used_at
     ) VALUES (?, ?, ?, ?, ?, NULL, ?, NULL)
@@ -40,13 +40,13 @@ export function issueGuestAccessToken(
   return { token, expiresAt, id };
 }
 
-export function resolveGuestAccessToken(
+export async function resolveGuestAccessToken(
   rawToken: string | undefined | null,
-): { id: string; reservationId: string; scope: 'receipt' | 'manage'; expiresAt: string } | null {
+): Promise<{ id: string; reservationId: string; scope: 'receipt' | 'manage'; expiresAt: string } | null> {
   if (!rawToken || rawToken.length < 20) return null;
   const db = getDb();
   const tokenHash = sha256Hex(rawToken);
-  const row = db
+  const row = await db
     .prepare(`
       SELECT id, reservation_id, scope, expires_at, revoked_at
       FROM guest_access_tokens
@@ -65,7 +65,7 @@ export function resolveGuestAccessToken(
   if (!row || row.revoked_at !== null) return null;
   if (Date.parse(row.expires_at) <= Date.now()) return null;
 
-  db.prepare('UPDATE guest_access_tokens SET last_used_at = ? WHERE id = ?').run(
+  await db.prepare('UPDATE guest_access_tokens SET last_used_at = ? WHERE id = ?').run(
     new Date().toISOString(),
     row.id,
   );
@@ -77,15 +77,15 @@ export function resolveGuestAccessToken(
   };
 }
 
-export function canReissueGuestAccess(reservationId: string): boolean {
-  return !getDb().prepare(`
+export async function canReissueGuestAccess(reservationId: string): Promise<boolean> {
+  return !await getDb().prepare(`
     SELECT 1 FROM guest_access_tokens WHERE reservation_id = ? AND (revoked_at IS NOT NULL OR expires_at <= ?)
   `).get(reservationId, new Date().toISOString());
 }
 
-export function revokeGuestTokensForReservation(reservationId: string): number {
+export async function revokeGuestTokensForReservation(reservationId: string): Promise<number> {
   const db = getDb();
-  const res = db
+  const res = await db
     .prepare(
       'UPDATE guest_access_tokens SET revoked_at = ? WHERE reservation_id = ? AND revoked_at IS NULL',
     )
@@ -117,11 +117,11 @@ export function clearGuestReceiptCookie(response: NextResponse): void {
   });
 }
 
-export function getGuestAccessFromRequest(req: NextRequest) {
-  return resolveGuestAccessToken(req.cookies.get(GUEST_RECEIPT_COOKIE)?.value);
+export async function getGuestAccessFromRequest(req: NextRequest) {
+  return await resolveGuestAccessToken(req.cookies.get(GUEST_RECEIPT_COOKIE)?.value);
 }
 
 export async function getGuestAccessFromCookies() {
   const store = await cookies();
-  return resolveGuestAccessToken(store.get(GUEST_RECEIPT_COOKIE)?.value);
+  return await resolveGuestAccessToken(store.get(GUEST_RECEIPT_COOKIE)?.value);
 }

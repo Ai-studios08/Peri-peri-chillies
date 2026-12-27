@@ -25,7 +25,7 @@ const ALLOWED_MANUAL_SOURCES = new Set<ReservationSource>([
 ]);
 
 export async function GET(req: NextRequest) {
-  const auth = requireApiPermission(req, 'reservation:manage_all');
+  const auth = await requireApiPermission(req, 'reservation:manage_all');
   if (!auth.ok) return auth.response;
 
   const sp = req.nextUrl.searchParams;
@@ -37,7 +37,7 @@ export async function GET(req: NextRequest) {
   const source = sp.get('source') || undefined;
   const search = sp.get('search') || undefined;
 
-  const paged = listReservationsPaginated({
+  const paged = await listReservationsPaginated({
     page: Number.isFinite(page) ? page : 1,
     pageSize: Number.isFinite(pageSize) ? pageSize : 25,
     date,
@@ -51,10 +51,10 @@ export async function GET(req: NextRequest) {
   return NextResponse.json({
     ...paged,
     diaryDate,
-    schedule: resolveEffectiveScheduleForDate(diaryDate),
-    tables: listDiningTables(),
-    exceptions: listServiceExceptions({ date: diaryDate }),
-    policy: getActiveBookingPolicy(),
+    schedule: await resolveEffectiveScheduleForDate(diaryDate),
+    tables: await listDiningTables(),
+    exceptions: await listServiceExceptions({ date: diaryDate }),
+    policy: await getActiveBookingPolicy(),
   });
 }
 
@@ -62,7 +62,7 @@ export async function POST(req: NextRequest) {
   const guardError = guardMutationRequest(req);
   if (guardError) return guardError;
 
-  const auth = requireApiPermission(req, 'reservation:manage_all');
+  const auth = await requireApiPermission(req, 'reservation:manage_all');
   if (!auth.ok) return auth.response;
 
   const bodyResult = await readJsonBody(req);
@@ -112,7 +112,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: 'Invalid submission identifier.' }, { status: 400 });
   }
   try {
-    const result = createReservationAtomically({
+    const result = await createReservationAtomically({
       idempotencyScope: key ? 'staff:' + auth.session.user.id : null,
       idempotencyKey: key || null,
       userId: null,
@@ -139,7 +139,7 @@ export async function POST(req: NextRequest) {
     if (result.replayed) {
       return NextResponse.json({ reservation: result.reservation, replayed: true });
     }
-    recordAuditEvent({
+    await recordAuditEvent({
       actorUserId: auth.session.user.id,
       actorEmail: auth.session.user.email,
       action: 'staff.reservation.create',

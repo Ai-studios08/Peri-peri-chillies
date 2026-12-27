@@ -10,7 +10,7 @@ export async function POST(req: NextRequest) {
   const guardError = guardMutationRequest(req);
   if (guardError) return guardError;
 
-  const auth = requireApiPermission(req, 'menu:manage');
+  const auth = await requireApiPermission(req, 'menu:manage');
   if (!auth.ok) return auth.response;
 
   const bodyResult = await readJsonBody(req);
@@ -43,7 +43,7 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const mediaAssets = listMediaAssets();
+  const mediaAssets = await listMediaAssets();
   const imported = [];
   for (let i = 0; i < parsed.rows.length; i += 1) {
     const row = parsed.rows[i];
@@ -54,7 +54,7 @@ export async function POST(req: NextRequest) {
             a.id === row.photoFilename,
         )
       : undefined;
-    const saved = upsertMenuItem({
+    const saved = await upsertMenuItem({
       id: row.id,
       name: row.name,
       category: row.category,
@@ -73,7 +73,7 @@ export async function POST(req: NextRequest) {
     imported.push(saved);
   }
 
-  recordAuditEvent({
+  await recordAuditEvent({
     actorUserId: auth.session.user.id,
     actorEmail: auth.session.user.email,
     action: 'admin.menu.csv_import',

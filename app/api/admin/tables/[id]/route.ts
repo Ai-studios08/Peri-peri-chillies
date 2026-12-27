@@ -16,7 +16,7 @@ export async function DELETE(
   const guardError = guardMutationRequest(req, { requireJson: false });
   if (guardError) return guardError;
 
-  const auth = requireApiPermission(req, 'tables:manage');
+  const auth = await requireApiPermission(req, 'tables:manage');
   if (!auth.ok) return auth.response;
 
   const { id } = await context.params;
@@ -24,7 +24,7 @@ export async function DELETE(
 
   if (kind === 'combination') {
     try {
-      if (!deleteTableCombination(id)) {
+      if (!await deleteTableCombination(id)) {
         return NextResponse.json({ error: 'Combination not found.' }, { status: 404 });
       }
     } catch (err) {
@@ -34,7 +34,7 @@ export async function DELETE(
         { status: 409 },
       );
     }
-    recordAuditEvent({
+    await recordAuditEvent({
       actorUserId: auth.session.user.id,
       actorEmail: auth.session.user.email,
       action: 'staff.combination.delete',
@@ -46,9 +46,9 @@ export async function DELETE(
   }
 
   if (kind === 'exception') {
-    const deleted = deleteServiceException(id);
+    const deleted = await deleteServiceException(id);
     if (!deleted) return NextResponse.json({ error: 'Exception not found.' }, { status: 404 });
-    recordAuditEvent({
+    await recordAuditEvent({
       actorUserId: auth.session.user.id,
       actorEmail: auth.session.user.email,
       action: 'staff.exception.delete',
@@ -62,7 +62,7 @@ export async function DELETE(
   if (kind !== 'table') {
     return NextResponse.json({ error: 'Unsupported entity type.' }, { status: 400 });
   }
-  const res = deleteDiningTable(id);
+  const res = await deleteDiningTable(id);
   if (!res.ok) {
     if (res.code === 'in_use') {
       return NextResponse.json(
@@ -72,7 +72,7 @@ export async function DELETE(
     }
     return NextResponse.json({ error: 'Table not found.' }, { status: 404 });
   }
-  recordAuditEvent({
+  await recordAuditEvent({
     actorUserId: auth.session.user.id,
     actorEmail: auth.session.user.email,
     action: 'staff.table.delete',

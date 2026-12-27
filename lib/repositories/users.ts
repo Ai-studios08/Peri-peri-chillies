@@ -37,10 +37,10 @@ function mapSafeUser(row: Record<string, unknown>): SafeUserRecord {
   };
 }
 
-export function findAuthUserByEmail(email: string): AuthUserRow | null {
+export async function findAuthUserByEmail(email: string): Promise<AuthUserRow | null> {
   const db = getDb();
   const normalized = email.trim().toLowerCase();
-  const row = db
+  const row = await db
     .prepare('SELECT * FROM users WHERE email = ?')
     .get(normalized) as Record<string, unknown> | undefined;
   if (!row) return null;
@@ -51,9 +51,9 @@ export function findAuthUserByEmail(email: string): AuthUserRow | null {
   };
 }
 
-export function getSafeUserById(id: string): SafeUserRecord | null {
+export async function getSafeUserById(id: string): Promise<SafeUserRecord | null> {
   const db = getDb();
-  const row = db
+  const row = await db
     .prepare(
       'SELECT id, email, name, phone_e164, role, is_active, created_at, updated_at FROM users WHERE id = ?',
     )
@@ -61,12 +61,12 @@ export function getSafeUserById(id: string): SafeUserRecord | null {
   return row ? mapSafeUser(row) : null;
 }
 
-export function listUserPage(page = 1, search = '') {
+export async function listUserPage(page = 1, search = '') {
   const current = Math.min(100000, Math.max(1, Math.floor(page) || 1));
   const query = search.trim().toLowerCase().slice(0, 160);
-  const rows = getDb().prepare(`
+  const rows = await getDb().prepare(`
     SELECT id, email, name, phone_e164, role, is_active, created_at, updated_at
-    FROM users WHERE ?='' OR instr(lower(name), ?) OR instr(lower(email), ?) OR instr(role, ?)
+    FROM users WHERE ?='' OR instr(lower(name), ?) > 0 OR instr(lower(email), ?) > 0 OR instr(role, ?) > 0
     ORDER BY created_at DESC, id LIMIT 51 OFFSET ?
   `).all(query, query, query, query, (current - 1) * 50);
   return { items: rows.slice(0, 50).map(mapSafeUser), page: current, hasMore: rows.length > 50 };
@@ -76,18 +76,18 @@ export function listUserPage(page = 1, search = '') {
  * Self-service registration ALWAYS assigns role='customer'.
  * Rejects duplicate emails safely with code 'duplicate_email'.
  */
-export function registerCustomerAccount(input: {
+export async function registerCustomerAccount(input: {
   name: string;
   email: string;
   phoneE164: string | null;
   password: string;
 }):
-  | { ok: true; user: SafeUserRecord; sessionVersion: number }
-  | { ok: false; code: 'duplicate_email' } {
+  Promise<| { ok: true; user: SafeUserRecord; sessionVersion: number }
+  | { ok: false; code: 'duplicate_email' }> {
   const db = getDb();
   const normalizedEmail = input.email.trim().toLowerCase();
 
-  const existing = db
+  const existing = await db
     .prepare('SELECT id FROM users WHERE email = ?')
     .get(normalizedEmail) as { id: string } | undefined;
 
@@ -99,49 +99,51 @@ export function registerCustomerAccount(input: {
   const now = new Date().toISOString();
   const passwordHash = hashPassword(input.password);
 
-  db.prepare(`
+  const insert = await db.prepare(`
     INSERT INTO users (
       id, email, name, phone_e164, password_hash, role, is_active,
       session_version, created_at, updated_at
     ) VALUES (?, ?, ?, ?, ?, 'customer', 1, 1, ?, ?)
+    ON CONFLICT DO NOTHING
   `).run(id, normalizedEmail, input.name.trim(), input.phoneE164, passwordHash, now, now);
+  if (!insert.changes) return { ok: false, code: 'duplicate_email' };
 
   return {
     ok: true,
-    user: getSafeUserById(id)!,
+    user: (await getSafeUserById(id))!,
     sessionVersion: 1,
   };
 }
 
-export function updateOwnProfile(
+export async function updateOwnProfile(
   userId: string,
   input: { name: string; phoneE164: string | null },
-): SafeUserRecord | null {
+): Promise<SafeUserRecord | null> {
   const db = getDb();
-  const existing = getSafeUserById(userId);
+  const existing = await getSafeUserById(userId);
   if (!existing) return null;
   const now = new Date().toISOString();
-  db.prepare(`
+  await db.prepare(`
     UPDATE users
     SET name = ?, phone_e164 = ?, updated_at = ?
     WHERE id = ?
   `).run(input.name.trim(), input.phoneE164, now, userId);
-  return getSafeUserById(userId);
+  return await getSafeUserById(userId);
 }
 
 /**
  * Updates a user's role or active status with immediate session revocation.
  * Prevents demoting or disabling the last active admin account.
  */
-export function adminUpdateUserAccess(
+export async function adminUpdateUserAccess(
   targetUserId: string,
   actorUserId: string,
   update: { role?: AccountRole; isActive?: boolean },
 ):
-  | { ok: true; user: SafeUserRecord; revokedSessions: boolean }
-  | { ok: false; code: 'not_found' | 'last_admin' | 'self_lockout' } {
-  return runInTransaction((db) => {
-    const existingRow = db
+  Promise<| { ok: true; user: SafeUserRecord; revokedSessions: boolean }
+  | { ok: false; code: 'not_found' | 'last_admin' | 'self_lockout' }> {
+  return await runInTransaction(async (db) => {
+    const existingRow = await db
       .prepare('SELECT * FROM users WHERE id = ?')
       .get(targetUserId) as Record<string, unknown> | undefined;
     if (!existingRow) {
@@ -162,7 +164,7 @@ export function adminUpdateUserAccess(
       if (targetUserId === actorUserId) {
         return { ok: false, code: 'self_lockout' };
       }
-      const otherAdmins = db
+      const otherAdmins = await db
         .prepare(
           "SELECT COUNT(*) AS cnt FROM users WHERE role = 'admin' AND is_active = 1 AND id != ?",
         )
@@ -176,16 +178,16 @@ export function adminUpdateUserAccess(
     const now = new Date().toISOString();
 
     if (accessChanged) {
-      db.prepare(`
+      await db.prepare(`
         UPDATE users
         SET role = ?, is_active = ?, session_version = session_version + 1, updated_at = ?
         WHERE id = ?
       `).run(nextRole, nextActive ? 1 : 0, now, targetUserId);
       // Immediate revocation of every active session belonging to the user
-      db.prepare('DELETE FROM sessions WHERE user_id = ?').run(targetUserId);
+      await db.prepare('DELETE FROM sessions WHERE user_id = ?').run(targetUserId);
     }
 
-    const updated = db
+    const updated = await db
       .prepare(
         'SELECT id, email, name, phone_e164, role, is_active, created_at, updated_at FROM users WHERE id = ?',
       )
@@ -199,12 +201,12 @@ export function adminUpdateUserAccess(
   });
 }
 
-export function createPasswordResetToken(email: string): {
+export async function createPasswordResetToken(email: string): Promise<{
   token: string;
   userId: string;
   email: string;
-} | null {
-  const user = findAuthUserByEmail(email);
+} | null> {
+  const user = await findAuthUserByEmail(email);
   if (!user || !user.isActive) {
     return null;
   }
@@ -216,11 +218,11 @@ export function createPasswordResetToken(email: string): {
   const tokenHash = sha256Hex(token);
 
   // Invalidate prior unused tokens for this user
-  db.prepare(
+  await db.prepare(
     'UPDATE password_resets SET used_at = ? WHERE user_id = ? AND used_at IS NULL',
   ).run(nowIso, user.id);
 
-  db.prepare(`
+  await db.prepare(`
     INSERT INTO password_resets (id, token_hash, user_id, expires_at, used_at, created_at)
     VALUES (?, ?, ?, ?, NULL, ?)
   `).run(crypto.randomUUID(), tokenHash, user.id, expiresAt, nowIso);
@@ -228,17 +230,17 @@ export function createPasswordResetToken(email: string): {
   return { token, userId: user.id, email: user.email };
 }
 
-export function consumePasswordResetToken(
+export async function consumePasswordResetToken(
   rawToken: string,
   newPassword: string,
-): { ok: true; userId: string; email: string } | { ok: false } {
+): Promise<{ ok: true; userId: string; email: string } | { ok: false }> {
   if (!rawToken || rawToken.length < 20) {
     return { ok: false };
   }
-  return runInTransaction((db) => {
+  return await runInTransaction(async (db) => {
     const tokenHash = sha256Hex(rawToken);
     const nowIso = new Date().toISOString();
-    const row = db
+    const row = await db
       .prepare(`
         SELECT pr.id, pr.user_id, pr.expires_at, pr.used_at, u.email, u.is_active
         FROM password_resets pr
@@ -266,17 +268,17 @@ export function consumePasswordResetToken(
     }
 
     const newHash = hashPassword(newPassword);
-    db.prepare('UPDATE password_resets SET used_at = ? WHERE id = ?').run(
+    await db.prepare('UPDATE password_resets SET used_at = ? WHERE id = ?').run(
       nowIso,
       row.id,
     );
-    db.prepare(`
+    await db.prepare(`
       UPDATE users
       SET password_hash = ?, session_version = session_version + 1, updated_at = ?
       WHERE id = ?
     `).run(newHash, nowIso, row.user_id);
     // Revoke all active sessions on password reset
-    db.prepare('DELETE FROM sessions WHERE user_id = ?').run(row.user_id);
+    await db.prepare('DELETE FROM sessions WHERE user_id = ?').run(row.user_id);
 
     return { ok: true, userId: row.user_id, email: row.email };
   });
@@ -286,15 +288,15 @@ export function consumePasswordResetToken(
  * Verifies the user's current password, stores a new scrypt hash, increments
  * session_version, and revokes all existing sessions so other devices sign out immediately.
  */
-export function changeOwnPassword(
+export async function changeOwnPassword(
   userId: string,
   currentPassword: string,
   newPassword: string,
 ):
-  | { ok: true; sessionVersion: number }
-  | { ok: false; code: 'not_found' | 'invalid_current' } {
-  return runInTransaction((db) => {
-    const row = db
+  Promise<| { ok: true; sessionVersion: number }
+  | { ok: false; code: 'not_found' | 'invalid_current' }> {
+  return await runInTransaction(async (db) => {
+    const row = await db
       .prepare('SELECT id, password_hash, is_active, session_version FROM users WHERE id = ?')
       .get(userId) as
       | {
@@ -314,12 +316,12 @@ export function changeOwnPassword(
 
     const nextVersion = row.session_version + 1;
     const now = new Date().toISOString();
-    db.prepare(`
+    await db.prepare(`
       UPDATE users
       SET password_hash = ?, session_version = ?, updated_at = ?
       WHERE id = ?
     `).run(hashPassword(newPassword), nextVersion, now, userId);
-    db.prepare('DELETE FROM sessions WHERE user_id = ?').run(userId);
+    await db.prepare('DELETE FROM sessions WHERE user_id = ?').run(userId);
 
     return { ok: true, sessionVersion: nextVersion };
   });

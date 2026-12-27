@@ -17,10 +17,10 @@ export async function POST(
   if (guardError) return guardError;
 
   const { id } = await context.params;
-  const session = getSessionFromRequest(req);
-  const guestCap = getGuestAccessFromRequest(req);
+  const session = await getSessionFromRequest(req);
+  const guestCap = await getGuestAccessFromRequest(req);
 
-  const target = getReservationByIdForCustomer(id);
+  const target = await getReservationByIdForCustomer(id);
   const authorizedBySession =
     session !== null && target !== null && canAccessReservation(session.user, target.userId);
   const authorizedByGuest =
@@ -60,7 +60,7 @@ export async function POST(
   }
 
   try {
-    const updated = rescheduleReservationAtomically({
+    const updated = await rescheduleReservationAtomically({
       reservationId: id,
       newDate,
       newTime,
@@ -70,7 +70,7 @@ export async function POST(
       actorRole: session ? session.user.role : 'guest',
     });
 
-    recordAuditEvent({
+    await recordAuditEvent({
       actorUserId: session?.user.id ?? null,
       actorEmail: session ? session.user.email : 'guest-receipt',
       action: 'reservation.rescheduled',
@@ -79,7 +79,7 @@ export async function POST(
       summary: `Rescheduled ${updated.referenceCode} to ${updated.reservationDate} ${updated.arrivalTime}`,
     });
 
-    return NextResponse.json({ reservation: getReservationByIdForCustomer(updated.id) });
+    return NextResponse.json({ reservation: await getReservationByIdForCustomer(updated.id) });
   } catch (err) {
     if (err instanceof BookingError) {
       return NextResponse.json({ error: err.message, code: err.code }, { status: err.statusCode });

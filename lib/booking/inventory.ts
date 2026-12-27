@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import type { DatabaseSync } from 'node:sqlite';
+import type { Database } from '@/lib/db';
 import { getDb, runInTransaction } from '@/lib/db';
 import type { SeatingArea, ServiceExceptionKind } from '@/lib/constants';
 import {
@@ -85,8 +85,8 @@ function mapTable(r: Record<string, unknown>): DiningTableRecord {
   };
 }
 
-export function listDiningTables(db: DatabaseSync = getDb()): DiningTableRecord[] {
-  const rows = db
+export async function listDiningTables(db: Database = getDb()): Promise<DiningTableRecord[]> {
+  const rows = await db
     .prepare('SELECT * FROM dining_tables ORDER BY sort_order ASC, code ASC')
     .all() as Array<Record<string, unknown>>;
   return rows.map(mapTable);
@@ -110,16 +110,16 @@ export class TableBookingConflict extends Error {
 
 // Check under the same write lock as the edit. Include pending requests only if
 // they actually hold tables, and use active allocations rather than past assignments.
-function checkTableBookings(
-  db: DatabaseSync,
+async function checkTableBookings(
+  db: Database,
   tableId: string,
   conflicts: (guests: number, assigned: string[], otherSeats: number) => boolean,
 ) {
-  const rows = db.prepare(`
-    SELECT r.id, r.version, r.reference_code AS referenceCode, r.name,
-           r.reservation_date AS date, r.arrival_time_label AS timeLabel, r.guests,
-           json_group_array(a.table_id) AS tableIds,
-           SUM(CASE WHEN a.table_id != target.table_id THEN t.max_capacity ELSE 0 END) AS otherSeats
+  const rows = await db.prepare(`
+    SELECT r.id, r.version, r.reference_code AS "referenceCode", r.name,
+           r.reservation_date AS date, r.arrival_time_label AS "timeLabel", r.guests,
+           json_group_array(a.table_id) AS "tableIds",
+           SUM(CASE WHEN a.table_id != target.table_id THEN t.max_capacity ELSE 0 END) AS "otherSeats"
     FROM reservation_allocations target
     JOIN reservations r ON r.id = target.reservation_id
     JOIN reservation_allocations a ON a.reservation_id = r.id AND a.status = 'active'
@@ -130,12 +130,12 @@ function checkTableBookings(
   `).all(tableId, new Date().toISOString()) as Array<AffectedBooking & { tableIds: string; otherSeats: number }>;
   const affected: AffectedBooking[] = [];
   for (const { tableIds, otherSeats, ...booking } of rows) {
-    if (conflicts(booking.guests, JSON.parse(tableIds), otherSeats)) affected.push(booking);
+    if (conflicts(booking.guests, JSON.parse(tableIds), Number(otherSeats))) affected.push(booking);
   }
   if (affected.length) throw new TableBookingConflict(affected);
 }
 
-export function upsertDiningTable(input: {
+export async function upsertDiningTable(input: {
   id?: string;
   code: string;
   label: string;
@@ -146,22 +146,22 @@ export function upsertDiningTable(input: {
   acknowledgeAffected?: boolean;
   outOfServiceReason?: string | null;
   sortOrder?: number;
-}): DiningTableRecord {
-  return runInTransaction((db) => {
+}): Promise<DiningTableRecord> {
+  return await runInTransaction(async (db) => {
     const id = input.id || `tbl-${crypto.randomUUID().slice(0, 8)}`;
     const now = new Date().toISOString();
-    const existing = db
+    const existing = await db
       .prepare('SELECT id FROM dining_tables WHERE id = ?')
       .get(id) as { id: string } | undefined;
 
     if (existing) {
-      checkTableBookings(db, id, (guests, assigned, otherSeats) => {
+      await checkTableBookings(db, id, (guests, assigned, otherSeats) => {
         if (!input.isActive && !input.acknowledgeAffected) return true;
         // A joined party uses the combination's minimum, not each member's.
         if (assigned.length > 1) return guests > input.maxCapacity + otherSeats;
         return guests < input.minCapacity || guests > input.maxCapacity;
       });
-      db.prepare(`
+      await db.prepare(`
         UPDATE dining_tables
         SET code = ?, label = ?, min_capacity = ?, max_capacity = ?,
             seating_area = ?, is_active = ?, out_of_service_reason = ?,
@@ -180,7 +180,7 @@ export function upsertDiningTable(input: {
         id,
       );
     } else {
-      db.prepare(`
+      await db.prepare(`
         INSERT INTO dining_tables (
           id, code, label, min_capacity, max_capacity, seating_area,
           is_active, out_of_service_reason, sort_order, created_at, updated_at
@@ -199,35 +199,35 @@ export function upsertDiningTable(input: {
         now,
       );
     }
-    const row = db
+    const row = await db
       .prepare('SELECT * FROM dining_tables WHERE id = ?')
       .get(id) as Record<string, unknown>;
     return mapTable(row);
   });
 }
 
-export function deleteDiningTable(id: string): { ok: true } | { ok: false; code: 'not_found' | 'in_use' } {
-  return runInTransaction((db) => {
+export async function deleteDiningTable(id: string): Promise<{ ok: true } | { ok: false; code: 'not_found' | 'in_use' }> {
+  return await runInTransaction(async (db) => {
     // Released allocations retain their foreign key. Deleting an unused
     // member would also silently change the approved layout via ON DELETE CASCADE.
-    const table = db.prepare(`
+    const table = await db.prepare(`
       SELECT EXISTS (SELECT 1 FROM reservation_allocations WHERE table_id = t.id)
           OR EXISTS (SELECT 1 FROM table_combination_members WHERE table_id = t.id)
-          OR EXISTS (SELECT 1 FROM service_exceptions WHERE table_id = t.id) AS inUse
+          OR EXISTS (SELECT 1 FROM service_exceptions WHERE table_id = t.id) AS "inUse"
       FROM dining_tables t WHERE t.id = ?
     `).get(id) as { inUse: number } | undefined;
     if (!table) return { ok: false, code: 'not_found' };
     if (table.inUse) return { ok: false, code: 'in_use' };
-    db.prepare('DELETE FROM dining_tables WHERE id = ?').run(id);
+    await db.prepare('DELETE FROM dining_tables WHERE id = ?').run(id);
     return { ok: true };
   });
 }
 
-export function listTableCombinations(db: DatabaseSync = getDb()): TableCombinationRecord[] {
-  const combos = db
+export async function listTableCombinations(db: Database = getDb()): Promise<TableCombinationRecord[]> {
+  const combos = await db
     .prepare('SELECT * FROM table_combinations ORDER BY sort_order ASC, code ASC')
     .all() as Array<Record<string, unknown>>;
-  const members = db
+  const members = await db
     .prepare('SELECT combination_id, table_id FROM table_combination_members')
     .all() as Array<{ combination_id: string; table_id: string }>;
 
@@ -253,8 +253,8 @@ export function listTableCombinations(db: DatabaseSync = getDb()): TableCombinat
 
 // Allocations identify a physical set, so another approved layout with the
 // same members may still seat a group after an edit or deletion.
-function checkCombinationBookings(
-  db: DatabaseSync,
+async function checkCombinationBookings(
+  db: Database,
   existing: TableCombinationRecord,
   remaining: Pick<TableCombinationRecord, 'memberTableIds' | 'isActive' | 'minCapacity' | 'maxCapacity'>[],
 ) {
@@ -262,13 +262,13 @@ function checkCombinationBookings(
   if (!existing.isActive || members.length < 2) return;
   const sameTables = (ids: string[]) => ids.length === members.length && ids.every(t => members.includes(t));
   const options = remaining.filter(c => c.isActive && sameTables(c.memberTableIds));
-  checkTableBookings(db, members[0], (guests, assigned) =>
+  await checkTableBookings(db, members[0], (guests, assigned) =>
     sameTables(assigned) && guests >= existing.minCapacity && guests <= existing.maxCapacity &&
     !options.some(c => guests >= c.minCapacity && guests <= c.maxCapacity),
   );
 }
 
-export function upsertTableCombination(input: {
+export async function upsertTableCombination(input: {
   id?: string;
   code: string;
   label: string;
@@ -278,7 +278,7 @@ export function upsertTableCombination(input: {
   isActive: boolean;
   memberTableIds: string[];
   sortOrder?: number;
-}): TableCombinationRecord {
+}): Promise<TableCombinationRecord> {
   const uniqueMembers = Array.from(new Set(input.memberTableIds));
   if (uniqueMembers.length < 2) {
     throw new Error('A table combination must include at least 2 distinct physical tables.');
@@ -288,18 +288,18 @@ export function upsertTableCombination(input: {
     throw new Error('Invalid combination capacity range.');
   }
 
-  return runInTransaction((db) => {
+  return await runInTransaction(async (db) => {
     const id = input.id || `cmb-${crypto.randomUUID().slice(0, 8)}`;
     const now = new Date().toISOString();
-    const combinations = input.id ? listTableCombinations(db) : [];
+    const combinations = input.id ? await listTableCombinations(db) : [];
     const existing = combinations.find(c => c.id === id);
 
     if (existing) {
-      checkCombinationBookings(db, existing, [
+      await checkCombinationBookings(db, existing, [
         ...combinations.filter(c => c.id !== id),
         { ...input, memberTableIds: uniqueMembers },
       ]);
-      db.prepare(`
+      await db.prepare(`
         UPDATE table_combinations
         SET code = ?, label = ?, min_capacity = ?, max_capacity = ?,
             seating_area = ?, is_active = ?, sort_order = ?, updated_at = ?
@@ -315,9 +315,9 @@ export function upsertTableCombination(input: {
         now,
         id,
       );
-      db.prepare('DELETE FROM table_combination_members WHERE combination_id = ?').run(id);
+      await db.prepare('DELETE FROM table_combination_members WHERE combination_id = ?').run(id);
     } else {
-      db.prepare(`
+      await db.prepare(`
         INSERT INTO table_combinations (
           id, code, label, min_capacity, max_capacity, seating_area, is_active, sort_order, created_at, updated_at
         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -339,26 +339,26 @@ export function upsertTableCombination(input: {
       'INSERT INTO table_combination_members (combination_id, table_id) VALUES (?, ?)',
     );
     for (const tableId of uniqueMembers) {
-      insertMember.run(id, tableId);
+      await insertMember.run(id, tableId);
     }
 
-    return listTableCombinations(db).find((c) => c.id === id)!;
+    return (await listTableCombinations(db)).find((c) => c.id === id)!;
   });
 }
 
-export function deleteTableCombination(id: string): boolean {
-  return runInTransaction((db) => {
-    const combinations = listTableCombinations(db);
+export async function deleteTableCombination(id: string): Promise<boolean> {
+  return await runInTransaction(async (db) => {
+    const combinations = await listTableCombinations(db);
     const existing = combinations.find(c => c.id === id);
     if (!existing) return false;
-    checkCombinationBookings(db, existing, combinations.filter(c => c.id !== id));
-    db.prepare('DELETE FROM table_combinations WHERE id = ?').run(id);
+    await checkCombinationBookings(db, existing, combinations.filter(c => c.id !== id));
+    await db.prepare('DELETE FROM table_combinations WHERE id = ?').run(id);
     return true;
   });
 }
 
-export function listServiceHours(db: DatabaseSync = getDb()): ServiceHourRecord[] {
-  const rows = db
+export async function listServiceHours(db: Database = getDb()): Promise<ServiceHourRecord[]> {
+  const rows = await db
     .prepare('SELECT * FROM service_hours ORDER BY day_of_week ASC')
     .all() as Array<Record<string, unknown>>;
   return rows.map((r) => ({
@@ -381,8 +381,8 @@ export function isServiceHour(value: unknown): value is ServiceHourRecord {
     h.opensLocal <= h.lastArrivalLocal && h.lastArrivalLocal < h.closesLocal;
 }
 
-export function updateServiceHours(hours: ServiceHourRecord[], transaction?: DatabaseSync): ServiceHourRecord[] {
-  return runInTransaction((db) => {
+export async function updateServiceHours(hours: ServiceHourRecord[], transaction?: Database): Promise<ServiceHourRecord[]> {
+  return await runInTransaction(async (db) => {
     const now = new Date().toISOString();
     const stmt = db.prepare(`
       INSERT INTO service_hours (day_of_week, is_open, opens_local, closes_local, last_arrival_local, updated_at)
@@ -396,7 +396,7 @@ export function updateServiceHours(hours: ServiceHourRecord[], transaction?: Dat
     `);
     for (const h of hours) {
       if (!isServiceHour(h)) throw new Error('Invalid service hours entry.');
-      stmt.run(
+      await stmt.run(
         h.dayOfWeek,
         h.isOpen ? 1 : 0,
         h.opensLocal,
@@ -405,25 +405,25 @@ export function updateServiceHours(hours: ServiceHourRecord[], transaction?: Dat
         now,
       );
     }
-    return listServiceHours(db);
+    return await listServiceHours(db);
   }, transaction);
 }
 
-export function listServiceExceptions(
+export async function listServiceExceptions(
   options?: { date?: string; fromDate?: string },
-  db: DatabaseSync = getDb(),
-): ServiceExceptionRecord[] {
+  db: Database = getDb(),
+): Promise<ServiceExceptionRecord[]> {
   let rows: Array<Record<string, unknown>>;
   if (options?.date) {
-    rows = db
+    rows = await db
       .prepare('SELECT * FROM service_exceptions WHERE exception_date = ? ORDER BY start_local ASC, created_at DESC')
       .all(options.date) as Array<Record<string, unknown>>;
   } else if (options?.fromDate) {
-    rows = db
+    rows = await db
       .prepare('SELECT * FROM service_exceptions WHERE exception_date >= ? ORDER BY exception_date ASC, start_local ASC')
       .all(options.fromDate) as Array<Record<string, unknown>>;
   } else {
-    rows = db
+    rows = await db
       .prepare('SELECT * FROM service_exceptions ORDER BY exception_date DESC, created_at DESC LIMIT 200')
       .all() as Array<Record<string, unknown>>;
   }
@@ -443,7 +443,7 @@ export function listServiceExceptions(
   }));
 }
 
-export function createServiceException(
+export async function createServiceException(
   input: {
     exceptionDate: string;
     kind: ServiceExceptionKind;
@@ -456,8 +456,8 @@ export function createServiceException(
     reason: string;
     actorUserId: string;
   },
-  db: DatabaseSync = getDb(),
-): ServiceExceptionRecord {
+  db: Database = getDb(),
+): Promise<ServiceExceptionRecord> {
   if (!isValidDateFormat(input.exceptionDate)) {
     throw new Error('Invalid exception date.');
   }
@@ -472,7 +472,7 @@ export function createServiceException(
   }
   const id = `exc-${crypto.randomUUID().slice(0, 8)}`;
   const now = new Date().toISOString();
-  db.prepare(`
+  await db.prepare(`
     INSERT INTO service_exceptions (
       id, exception_date, kind, start_local, end_local, table_id,
       opens_local, closes_local, last_arrival_local, reason, created_by, created_at, updated_at
@@ -492,17 +492,17 @@ export function createServiceException(
     now,
     now,
   );
-  return listServiceExceptions({ date: input.exceptionDate }, db).find((e) => e.id === id)!;
+  return (await listServiceExceptions({ date: input.exceptionDate }, db)).find((e) => e.id === id)!;
 }
 
-export function deleteServiceException(id: string): boolean {
+export async function deleteServiceException(id: string): Promise<boolean> {
   const db = getDb();
-  const res = db.prepare('DELETE FROM service_exceptions WHERE id = ?').run(id);
+  const res = await db.prepare('DELETE FROM service_exceptions WHERE id = ?').run(id);
   return Number(res.changes) > 0;
 }
 
-export function getActiveBookingPolicy(db: DatabaseSync = getDb()): BookingPolicyRecord {
-  const row = db
+export async function getActiveBookingPolicy(db: Database = getDb()): Promise<BookingPolicyRecord> {
+  const row = await db
     .prepare('SELECT * FROM booking_policies ORDER BY version DESC LIMIT 1')
     .get() as Record<string, unknown> | undefined;
   if (!row) {
@@ -526,16 +526,16 @@ export function getActiveBookingPolicy(db: DatabaseSync = getDb()): BookingPolic
   };
 }
 
-export function createBookingPolicyVersion(
+export async function createBookingPolicyVersion(
   input: Omit<BookingPolicyRecord, 'version' | 'createdAt'>,
   actorUserId: string,
-  transaction?: DatabaseSync,
-): BookingPolicyRecord {
-  return runInTransaction((db) => {
-    const current = getActiveBookingPolicy(db);
+  transaction?: Database,
+): Promise<BookingPolicyRecord> {
+  return await runInTransaction(async (db) => {
+    const current = await getActiveBookingPolicy(db);
     const nextVersion = current.version + 1;
     const now = new Date().toISOString();
-    db.prepare(`
+    await db.prepare(`
       INSERT INTO booking_policies (
         version, slot_interval_min, dining_duration_min, turnover_buffer_min,
         advance_horizon_days, min_notice_min, min_party_size, max_online_party_size,
@@ -559,30 +559,30 @@ export function createBookingPolicyVersion(
       actorUserId,
       now,
     );
-    return getActiveBookingPolicy(db);
+    return await getActiveBookingPolicy(db);
   }, transaction);
 }
 
-export function resolveEffectiveScheduleForDate(
+export async function resolveEffectiveScheduleForDate(
   dateStr: string,
-  db: DatabaseSync = getDb(),
-): {
+  db: Database = getDb(),
+): Promise<{
   isOpen: boolean;
   opensLocal: string;
   closesLocal: string;
   lastArrivalLocal: string;
   closedReason: string | null;
   timeBlocks: Array<{ startLocal: string; endLocal: string; tableId: string | null; reason: string }>;
-} {
+}> {
   const dow = getWeekdayInKolkata(dateStr);
-  const weekly = listServiceHours(db).find((h) => h.dayOfWeek === dow) ?? {
+  const weekly = (await listServiceHours(db)).find((h) => h.dayOfWeek === dow) ?? {
     dayOfWeek: dow,
     isOpen: true,
     opensLocal: '09:00',
     closesLocal: '23:00',
     lastArrivalLocal: '21:30',
   };
-  const exceptions = listServiceExceptions({ date: dateStr }, db);
+  const exceptions = await listServiceExceptions({ date: dateStr }, db);
 
   const fullDayClosure = exceptions.find(
     (e) =>

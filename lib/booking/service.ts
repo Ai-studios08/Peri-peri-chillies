@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import type { DatabaseSync } from 'node:sqlite';
+import type { Database } from '@/lib/db';
 import { getDb, runInTransaction } from '@/lib/db';
 import { generateReferenceCode, sha256Hex } from '@/lib/auth/crypto';
 import {
@@ -151,12 +151,13 @@ function mapBaseRow(row: Record<string, unknown>) {
   };
 }
 
-export function toCustomerView(
+export async function toCustomerView(
   row: Record<string, unknown>,
-  policy: BookingPolicyRecord = getActiveBookingPolicy(),
+  policy?: BookingPolicyRecord,
   now: Date = new Date(),
-): CustomerReservationView {
+): Promise<CustomerReservationView> {
   const b = mapBaseRow(row);
+  policy ??= await getActiveBookingPolicy();
   const cutoffMs = now.getTime() + policy.cancellationCutoffMin * 60_000;
   const startMs = Date.parse(b.startUtc);
   const isActionable =
@@ -192,13 +193,13 @@ export function toCustomerView(
   };
 }
 
-export function toStaffView(
+export async function toStaffView(
   row: Record<string, unknown>,
-  policy: BookingPolicyRecord = getActiveBookingPolicy(),
+  policy?: BookingPolicyRecord,
   now: Date = new Date(),
-): StaffReservationView {
+): Promise<StaffReservationView> {
   const b = mapBaseRow(row);
-  const base = toCustomerView(row, policy, now);
+  const base = await toCustomerView(row, policy, now);
   return {
     ...base,
     internalNote: b.internalNote,
@@ -212,8 +213,8 @@ export function toStaffView(
   };
 }
 
-function recordReservationEvent(
-  db: DatabaseSync,
+async function recordReservationEvent(
+  db: Database,
   input: {
     reservationId: string;
     eventType: string;
@@ -223,8 +224,8 @@ function recordReservationEvent(
     actorRole: string;
     summary: string;
   },
-): void {
-  db.prepare(`
+): Promise<void> {
+  await db.prepare(`
     INSERT INTO reservation_events (
       id, reservation_id, event_type, from_status, to_status,
       actor_user_id, actor_role, summary, created_at
@@ -242,9 +243,9 @@ function recordReservationEvent(
   );
 }
 
-export function listReservationEvents(reservationId: string): ReservationEventRecord[] {
+export async function listReservationEvents(reservationId: string): Promise<ReservationEventRecord[]> {
   const db = getDb();
-  const rows = db
+  const rows = await db
     .prepare(
       'SELECT * FROM reservation_events WHERE reservation_id = ? ORDER BY created_at DESC LIMIT 100',
     )
@@ -270,11 +271,11 @@ interface AllocationCandidate {
   seatingArea: SeatingArea;
 }
 
-function hasUnreconciledFutureConfirmed(
-  db: DatabaseSync,
+async function hasUnreconciledFutureConfirmed(
+  db: Database,
   dateStr: string,
-): boolean {
-  const row = db
+): Promise<boolean> {
+  const row = await db
     .prepare(`
       SELECT COUNT(*) AS c
       FROM reservations r
@@ -294,15 +295,17 @@ function smallestFirst(a: SeatOption, b: SeatOption) {
   return a.maxCapacity - b.maxCapacity || a.sortOrder - b.sortOrder;
 }
 
-// Prepare the candidate order once per grid. Writes still recheck under BEGIN IMMEDIATE.
-function loadServiceDay(
-  db: DatabaseSync,
+// Prepare the candidate order once per grid. Writes still recheck inside the write transaction.
+async function loadServiceDay(
+  db: Database,
   date: string,
-  schedule = resolveEffectiveScheduleForDate(date, db),
-  tables = listDiningTables(db).filter(t => t.isActive),
+  schedule?: Awaited<ReturnType<typeof resolveEffectiveScheduleForDate>>,
+  tables?: Awaited<ReturnType<typeof listDiningTables>>,
 ) {
+  schedule ??= await resolveEffectiveScheduleForDate(date, db);
+  tables ??= (await listDiningTables(db)).filter(t => t.isActive);
   const nextDate = addDaysKolkata(date, 1);
-  const busy = db.prepare(`
+  const busy = await db.prepare(`
     SELECT reservation_id, table_id, start_utc, end_utc FROM reservation_allocations
     WHERE status = 'active' AND start_utc < ? AND end_utc > ?
   `).all(istLocalToUtcIso(nextDate, '00:00'), istLocalToUtcIso(date, '00:00')) as Array<{
@@ -310,7 +313,7 @@ function loadServiceDay(
   }>;
   const activeTables = tables.slice().sort(smallestFirst);
   const seats = new Map(activeTables.map(t => [t.id, t.maxCapacity]));
-  const combinations = listTableCombinations(db)
+  const combinations = (await listTableCombinations(db))
     .filter(c => c.isActive && c.memberTableIds.length >= 2 && c.memberTableIds.every(id => seats.has(id)))
     .map(c => ({
       ...c,
@@ -321,8 +324,8 @@ function loadServiceDay(
   return { busy, schedule, activeTables, combinations };
 }
 
-function findAvailableAllocation(
-  db: DatabaseSync,
+async function findAvailableAllocation(
+  db: Database,
   params: {
     dateStr: string;
     startUtc: string;
@@ -332,8 +335,9 @@ function findAvailableAllocation(
     excludeReservationId?: string;
     preferredTableIds?: string[];
   },
-  day = loadServiceDay(db, params.dateStr),
-): AllocationCandidate | null {
+  day?: Awaited<ReturnType<typeof loadServiceDay>>,
+): Promise<AllocationCandidate | null> {
+  day ??= await loadServiceDay(db, params.dateStr);
   const { schedule, activeTables } = day;
   if (!schedule.isOpen) return null;
   if (activeTables.length === 0) return null;
@@ -461,7 +465,7 @@ function allowsOnlineInstant(
 /**
  * Returns fresh slot availability with zero guest details or PII.
  */
-export function getAvailability(
+export async function getAvailability(
   params: {
     date: string;
     guests: number;
@@ -471,13 +475,13 @@ export function getAvailability(
     hasCustomArrangements?: boolean;
     now?: Date;
   },
-  db: DatabaseSync = getDb(),
-): AvailabilityResponse {
+  db: Database = getDb(),
+): Promise<AvailabilityResponse> {
   const now = params.now ?? new Date();
   const kind: ReservationKind = params.kind === 'celebration' ? 'celebration' : 'reservation';
-  const settings = getCafeSettings();
-  const policy = getActiveBookingPolicy(db);
-  const activeTables = listDiningTables(db).filter((t) => t.isActive);
+  const settings = await getCafeSettings();
+  const policy = await getActiveBookingPolicy(db);
+  const activeTables = (await listDiningTables(db)).filter((t) => t.isActive);
   const inventoryConfigured = settings.inventoryEnabled && activeTables.length > 0;
   const seatingArea = seatingToArea(params.seating ?? 'No Preference');
 
@@ -535,16 +539,16 @@ export function getAvailability(
 
   // The selected day and suggestions must follow exactly the same rules.
   // Limit suggestions to the number of additional choices we still need.
-  function gridForDate(date: string, maxChoices = Infinity) {
-    const schedule = resolveEffectiveScheduleForDate(date, db);
+  async function gridForDate(date: string, maxChoices = Infinity) {
+    const schedule = await resolveEffectiveScheduleForDate(date, db);
     const slots: AvailabilitySlotResult[] = [];
     if (!schedule.isOpen) {
       return { schedule, slots, unreconciled: false, instant: false };
     }
-    const unreconciled = inventoryConfigured && hasUnreconciledFutureConfirmed(db, date);
+    const unreconciled = inventoryConfigured && await hasUnreconciledFutureConfirmed(db, date);
     const instant = instantAllowed && !unreconciled;
     const hold = inventoryConfigured && !unreconciled && policy.pendingConsumesInventory;
-    const day = instant || hold ? loadServiceDay(db, date, schedule, activeTables) : null;
+    const day = instant || hold ? await loadServiceDay(db, date, schedule, activeTables) : null;
     const openMin = parseTimeToMinutes(schedule.opensLocal);
     const lastStart = Math.min(
       parseTimeToMinutes(schedule.lastArrivalLocal),
@@ -564,7 +568,7 @@ export function getAvailability(
 
       // Non-holding requests still respect café-wide blocks.
       const available = day
-        ? findAvailableAllocation(db, { dateStr: date, startUtc, endUtc, guests: params.guests, seatingArea }, day)
+        ? await findAvailableAllocation(db, { dateStr: date, startUtc, endUtc, guests: params.guests, seatingArea }, day)
         : !schedule.timeBlocks.some(block => !block.tableId &&
             startUtc < istLocalToUtcIso(date, block.endLocal) && endUtc > istLocalToUtcIso(date, block.startLocal));
       if (available) choices++;
@@ -577,13 +581,13 @@ export function getAvailability(
     return { schedule, slots, unreconciled, instant };
   }
 
-  const { schedule, slots, unreconciled, instant } = gridForDate(params.date);
+  const { schedule, slots, unreconciled, instant } = await gridForDate(params.date);
   const alternatives: AvailabilityResponse['alternatives'] = [];
   if (!slots.some(slot => slot.mode !== 'none')) {
     for (let delta = 1; delta <= 3 && alternatives.length < 4; delta++) {
       const date = addDaysKolkata(params.date, delta);
       if (date > maxDateIst) break;
-      for (const { time, label, mode } of gridForDate(date, 4 - alternatives.length).slots) {
+      for (const { time, label, mode } of (await gridForDate(date, 4 - alternatives.length)).slots) {
         if (mode !== 'none') alternatives.push({ date, time, label });
       }
     }
@@ -632,8 +636,8 @@ export interface CreateReservationCommand {
   now?: Date;
 }
 
-function validateInterval(
-  db: DatabaseSync, cmd: { date: string; time: string; sourceChannel?: string },
+async function validateInterval(
+  db: Database, cmd: { date: string; time: string; sourceChannel?: string },
   policy: BookingPolicyRecord, now: Date, staff: boolean,
 ) {
   const isWalkIn = staff && cmd.sourceChannel === 'walk_in';
@@ -651,7 +655,7 @@ function validateInterval(
     );
   }
 
-  const schedule = resolveEffectiveScheduleForDate(cmd.date, db);
+  const schedule = await resolveEffectiveScheduleForDate(cmd.date, db);
   if (!schedule.isOpen) {
     throw new BookingError(
       409,
@@ -712,13 +716,13 @@ function requireInventory(configured: boolean, unreconciled: boolean) {
   }
 }
 
-function insertAllocations(
-  db: DatabaseSync,
+async function insertAllocations(
+  db: Database,
   reservationId: string,
   tableIds: string[],
   startUtc: string,
   endUtc: string,
-): void {
+): Promise<void> {
   const now = new Date().toISOString();
   const stmt = db.prepare(`
     INSERT INTO reservation_allocations (
@@ -726,17 +730,17 @@ function insertAllocations(
     ) VALUES (?, ?, ?, ?, ?, 'active', ?, NULL)
   `);
   for (const tid of Array.from(new Set(tableIds)).sort()) {
-    stmt.run(crypto.randomUUID(), reservationId, tid, startUtc, endUtc, now);
+    await stmt.run(crypto.randomUUID(), reservationId, tid, startUtc, endUtc, now);
   }
 }
 
-export function createReservationAtomically(
+export async function createReservationAtomically(
   cmd: CreateReservationCommand,
-): {
+): Promise<{
   reservation: CustomerReservationView | StaffReservationView;
   replayed: boolean;
   instantConfirmed: boolean;
-} {
+}> {
   const now = cmd.now ?? new Date();
   const requestDigest = sha256Hex(
     JSON.stringify({
@@ -760,12 +764,12 @@ export function createReservationAtomically(
     }),
   );
 
-  return runInTransaction((db) => {
+  return await runInTransaction(async (db) => {
     // 1. Check scoped idempotency BEFORE creating anything
     if (cmd.idempotencyScope && cmd.idempotencyKey) {
-      db.prepare('DELETE FROM idempotency_keys WHERE scope_key = ? AND idem_key = ? AND expires_at <= ?')
+      await db.prepare('DELETE FROM idempotency_keys WHERE scope_key = ? AND idem_key = ? AND expires_at <= ?')
         .run(cmd.idempotencyScope, cmd.idempotencyKey, now.toISOString());
-      const existingIdem = db
+      const existingIdem = await db
         .prepare(
           'SELECT request_digest, reservation_id FROM idempotency_keys WHERE scope_key = ? AND idem_key = ?',
         )
@@ -781,15 +785,15 @@ export function createReservationAtomically(
             'This submission key was already used with different booking details. Please refresh and start a new booking.',
           );
         }
-        const savedRow = db
+        const savedRow = await db
           .prepare('SELECT * FROM reservations WHERE id = ?')
           .get(existingIdem.reservation_id) as Record<string, unknown> | undefined;
         if (savedRow) {
           const isStaff = cmd.actorRole === 'staff' || cmd.actorRole === 'admin';
           return {
             reservation: isStaff
-              ? toStaffView(savedRow, getActiveBookingPolicy(db), now)
-              : toCustomerView(savedRow, getActiveBookingPolicy(db), now),
+              ? await toStaffView(savedRow, await getActiveBookingPolicy(db), now)
+              : await toCustomerView(savedRow, await getActiveBookingPolicy(db), now),
             replayed: true,
             instantConfirmed: String(savedRow.status) === 'confirmed',
           };
@@ -797,15 +801,15 @@ export function createReservationAtomically(
       }
     }
 
-    const policy = getActiveBookingPolicy(db);
-    const settings = getCafeSettings();
+    const policy = await getActiveBookingPolicy(db);
+    const settings = await getCafeSettings();
     const isStaffActor = cmd.actorRole === 'staff' || cmd.actorRole === 'admin';
-    const { startUtc, endUtc } = validateInterval(db, cmd, policy, now, isStaffActor);
+    const { startUtc, endUtc } = await validateInterval(db, cmd, policy, now, isStaffActor);
 
-    const activeTables = listDiningTables(db).filter((t) => t.isActive);
+    const activeTables = (await listDiningTables(db)).filter((t) => t.isActive);
     const inventoryConfigured = settings.inventoryEnabled && activeTables.length > 0;
     const unreconciled = inventoryConfigured
-      ? hasUnreconciledFutureConfirmed(db, cmd.date)
+      ? await hasUnreconciledFutureConfirmed(db, cmd.date)
       : false;
     const seatingArea = seatingToArea(cmd.seating);
 
@@ -824,7 +828,7 @@ export function createReservationAtomically(
     const holdPending = policy.pendingConsumesInventory && inventoryConfigured && !unreconciled;
     if (wantsStaffConfirm || wantsOnlineInstant || holdPending) {
       requireInventory(inventoryConfigured, unreconciled);
-      const fit = findAvailableAllocation(db, {
+      const fit = await findAvailableAllocation(db, {
         dateStr: cmd.date, startUtc, endUtc, guests: cmd.guests, seatingArea,
         preferredTableIds: isStaffActor ? cmd.preferredTableIds : undefined,
       });
@@ -845,61 +849,58 @@ export function createReservationAtomically(
       const candidate = generateReferenceCode(
         cmd.kind === 'celebration' ? 'PCC' : 'PCT',
       );
-      try {
-        db.prepare(`
-          INSERT INTO reservations (
-            id, reference_code, user_id, kind, source_channel, name, phone_e164, email,
-            reservation_date, arrival_time, arrival_time_label,
-            start_utc, end_utc, dining_duration_min, buffer_min, policy_version,
-            guests, occasion, seating, arrangements, notes, status, version,
-            admin_note, internal_note, assigned_table_ids_json,
-            confirmed_at, declined_at, cancelled_at, completed_at, created_at, updated_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, NULL, ?, ?, ?, NULL, NULL, NULL, ?, ?)
-        `).run(
-          id,
-          candidate,
-          cmd.userId,
-          cmd.kind,
-          cmd.sourceChannel,
-          cmd.name.trim(),
-          cmd.phoneE164,
-          cmd.email,
-          cmd.date,
-          cmd.time,
-          arrivalTimeLabel,
-          startUtc,
-          endUtc,
-          policy.diningDurationMin,
-          policy.turnoverBufferMin,
-          policy.version,
-          cmd.guests,
-          cmd.occasion,
-          cmd.seating,
-          cmd.arrangements?.trim() || null,
-          cmd.notes?.trim() || null,
-          nextStatus,
-          isStaffActor ? cmd.internalNote?.trim().slice(0, 500) || null : null,
-          allocatedTableIds.length > 0 ? JSON.stringify(allocatedTableIds) : null,
-          nextStatus === 'confirmed' ? nowIso : null,
-          nowIso,
-          nowIso,
-        );
+      const insert = await db.prepare(`
+        INSERT INTO reservations (
+          id, reference_code, user_id, kind, source_channel, name, phone_e164, email,
+          reservation_date, arrival_time, arrival_time_label,
+          start_utc, end_utc, dining_duration_min, buffer_min, policy_version,
+          guests, occasion, seating, arrangements, notes, status, version,
+          admin_note, internal_note, assigned_table_ids_json,
+          confirmed_at, declined_at, cancelled_at, completed_at, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, NULL, ?, ?, ?, NULL, NULL, NULL, ?, ?)
+        ON CONFLICT(reference_code) DO NOTHING
+      `).run(
+        id,
+        candidate,
+        cmd.userId,
+        cmd.kind,
+        cmd.sourceChannel,
+        cmd.name.trim(),
+        cmd.phoneE164,
+        cmd.email,
+        cmd.date,
+        cmd.time,
+        arrivalTimeLabel,
+        startUtc,
+        endUtc,
+        policy.diningDurationMin,
+        policy.turnoverBufferMin,
+        policy.version,
+        cmd.guests,
+        cmd.occasion,
+        cmd.seating,
+        cmd.arrangements?.trim() || null,
+        cmd.notes?.trim() || null,
+        nextStatus,
+        isStaffActor ? cmd.internalNote?.trim().slice(0, 500) || null : null,
+        allocatedTableIds.length > 0 ? JSON.stringify(allocatedTableIds) : null,
+        nextStatus === 'confirmed' ? nowIso : null,
+        nowIso,
+        nowIso,
+      );
+      if (insert.changes) {
         referenceCode = candidate;
         break;
-      } catch (err) {
-        const msg = err instanceof Error ? err.message : '';
-        if (!msg.includes('UNIQUE') || attempt === 4) {
-          throw err;
-        }
       }
     }
+    if (!referenceCode) throw new Error('Could not allocate a unique booking reference.');
 
     if (allocatedTableIds.length > 0) {
-      insertAllocations(db, id, allocatedTableIds, startUtc, endUtc);
+      await insertAllocations(db, id, allocatedTableIds, startUtc, endUtc);
     }
 
     if (cmd.idempotencyScope && cmd.idempotencyKey) {
-      db.prepare(`
+      await db.prepare(`
         INSERT INTO idempotency_keys (
           scope_key, idem_key, request_digest, reservation_id, response_status, created_at, expires_at
         ) VALUES (?, ?, ?, ?, 201, ?, ?)
@@ -913,7 +914,7 @@ export function createReservationAtomically(
       );
     }
 
-    recordReservationEvent(db, {
+    await recordReservationEvent(db, {
       reservationId: id,
       eventType: nextStatus === 'confirmed' ? 'created_confirmed' : 'created_pending',
       fromStatus: null,
@@ -926,7 +927,7 @@ export function createReservationAtomically(
           : `Created via ${cmd.sourceChannel} as ${nextStatus}.`,
     });
 
-    enqueueReservationNotification(db, {
+    await enqueueReservationNotification(db, {
       eventKey: `res:${id}:v1:${nextStatus}`,
       reservationId: id,
       recipientEmail: cmd.email,
@@ -939,21 +940,21 @@ export function createReservationAtomically(
       template: nextStatus === 'confirmed' ? 'booking_confirmed' : 'booking_received',
     });
 
-    const row = db
+    const row = await db
       .prepare('SELECT * FROM reservations WHERE id = ?')
       .get(id) as Record<string, unknown>;
 
     return {
       reservation: isStaffActor
-        ? toStaffView(row, policy, now)
-        : toCustomerView(row, policy, now),
+        ? await toStaffView(row, policy, now)
+        : await toCustomerView(row, policy, now),
       replayed: false,
       instantConfirmed: nextStatus === 'confirmed',
     };
   });
 }
 
-export function transitionReservationStatus(input: {
+export async function transitionReservationStatus(input: {
   reservationId: string;
   targetStatus: ReservationStatus;
   expectedVersion?: number;
@@ -964,10 +965,10 @@ export function transitionReservationStatus(input: {
   preferredTableIds?: string[];
   enforceCutoff?: boolean;
   now?: Date;
-}): StaffReservationView {
+}): Promise<StaffReservationView> {
   const now = input.now ?? new Date();
-  return runInTransaction((db) => {
-    const row = db
+  return await runInTransaction(async (db) => {
+    const row = await db
       .prepare('SELECT * FROM reservations WHERE id = ?')
       .get(input.reservationId) as Record<string, unknown> | undefined;
     if (!row) {
@@ -986,7 +987,7 @@ export function transitionReservationStatus(input: {
       currentStatus === 'cancelled' &&
       !isStaffNoteUpdate
     ) {
-      return toStaffView(row, getActiveBookingPolicy(db), now);
+      return await toStaffView(row, await getActiveBookingPolicy(db), now);
     }
 
     if (input.expectedVersion !== undefined && input.expectedVersion !== currentVersion) {
@@ -1008,7 +1009,7 @@ export function transitionReservationStatus(input: {
       );
     }
 
-    const policy = getActiveBookingPolicy(db);
+    const policy = await getActiveBookingPolicy(db);
     if (
       input.enforceCutoff &&
       input.targetStatus === 'cancelled' &&
@@ -1024,8 +1025,8 @@ export function transitionReservationStatus(input: {
       }
     }
 
-    const settings = getCafeSettings();
-    const activeTables = listDiningTables(db).filter((t) => t.isActive);
+    const settings = await getCafeSettings();
+    const activeTables = (await listDiningTables(db)).filter((t) => t.isActive);
     const inventoryConfigured = settings.inventoryEnabled && activeTables.length > 0;
 
     let assignedJson = row.assigned_table_ids_json ? String(row.assigned_table_ids_json) : null;
@@ -1039,21 +1040,21 @@ export function transitionReservationStatus(input: {
       const reconciling = currentStatus === 'confirmed' &&
         (input.actorRole === 'staff' || input.actorRole === 'admin') &&
         Boolean(input.preferredTableIds?.length) &&
-        !db.prepare("SELECT 1 FROM reservation_allocations WHERE reservation_id=? AND status='active'")
+        !await db.prepare("SELECT 1 FROM reservation_allocations WHERE reservation_id=? AND status='active'")
           .get(input.reservationId);
-      requireInventory(inventoryConfigured, !reconciling && hasUnreconciledFutureConfirmed(db, date));
+      requireInventory(inventoryConfigured, !reconciling && await hasUnreconciledFutureConfirmed(db, date));
       const turnoverBufferMin = reconciling
         ? Math.max(Number(row.buffer_min), policy.turnoverBufferMin)
         : Number(row.buffer_min);
-      const interval = validateInterval(db, { date, time: String(row.arrival_time), sourceChannel: String(row.source_channel) }, {
+      const interval = await validateInterval(db, { date, time: String(row.arrival_time), sourceChannel: String(row.source_channel) }, {
         ...policy, diningDurationMin: Number(row.dining_duration_min), turnoverBufferMin,
       }, now, true);
       if (reconciling) {
         row.end_utc = interval.endUtc;
-        db.prepare('UPDATE reservations SET buffer_min=?, end_utc=? WHERE id=?')
+        await db.prepare('UPDATE reservations SET buffer_min=?, end_utc=? WHERE id=?')
           .run(turnoverBufferMin, interval.endUtc, input.reservationId);
       }
-      const fit = findAvailableAllocation(db, {
+      const fit = await findAvailableAllocation(db, {
         dateStr: String(row.reservation_date),
         startUtc: String(row.start_utc),
         endUtc: String(row.end_utc),
@@ -1069,10 +1070,10 @@ export function transitionReservationStatus(input: {
           'No physical table is free for this interval. Choose another table or time.',
         );
       }
-      db.prepare(
+      await db.prepare(
         "UPDATE reservation_allocations SET status = 'released', released_at = ? WHERE reservation_id = ? AND status = 'active'",
       ).run(now.toISOString(), input.reservationId);
-      insertAllocations(
+      await insertAllocations(
         db,
         input.reservationId,
         fit.tableIds,
@@ -1084,7 +1085,7 @@ export function transitionReservationStatus(input: {
       statusChanged &&
       (input.targetStatus === 'cancelled' || input.targetStatus === 'declined')
     ) {
-      db.prepare(
+      await db.prepare(
         "UPDATE reservation_allocations SET status = 'released', released_at = ? WHERE reservation_id = ? AND status = 'active'",
       ).run(now.toISOString(), input.reservationId);
     }
@@ -1105,7 +1106,7 @@ export function transitionReservationStatus(input: {
 
     const nowIso = now.toISOString();
     const nextVersion = currentVersion + 1;
-    db.prepare(`
+    await db.prepare(`
       UPDATE reservations
       SET status = ?, version = ?, admin_note = ?, internal_note = ?,
           assigned_table_ids_json = ?,
@@ -1131,7 +1132,7 @@ export function transitionReservationStatus(input: {
     );
 
     if (statusChanged) {
-      recordReservationEvent(db, {
+      await recordReservationEvent(db, {
         reservationId: input.reservationId,
         eventType: 'status_changed',
         fromStatus: currentStatus,
@@ -1141,7 +1142,7 @@ export function transitionReservationStatus(input: {
         summary: `Status changed from ${currentStatus} to ${input.targetStatus}.`,
       });
 
-      cancelStaleReservationNotifications(db, input.reservationId);
+      await cancelStaleReservationNotifications(db, input.reservationId);
 
       const template =
         input.targetStatus === 'confirmed'
@@ -1153,7 +1154,7 @@ export function transitionReservationStatus(input: {
               : null;
 
       if (template) {
-        enqueueReservationNotification(db, {
+        await enqueueReservationNotification(db, {
           eventKey: `res:${input.reservationId}:v${nextVersion}:${input.targetStatus}`,
           reservationId: input.reservationId,
           recipientEmail: row.email ? String(row.email) : null,
@@ -1168,7 +1169,7 @@ export function transitionReservationStatus(input: {
         });
       }
     } else if (isStaff) {
-      recordReservationEvent(db, {
+      await recordReservationEvent(db, {
         reservationId: input.reservationId,
         eventType: reassigned ? 'tables_updated' : 'notes_updated',
         fromStatus: currentStatus,
@@ -1179,10 +1180,10 @@ export function transitionReservationStatus(input: {
       });
     }
 
-    const updated = db
+    const updated = await db
       .prepare('SELECT * FROM reservations WHERE id = ?')
       .get(input.reservationId) as Record<string, unknown>;
-    return toStaffView(updated, policy, now);
+    return await toStaffView(updated, policy, now);
   });
 }
 
@@ -1191,7 +1192,7 @@ export function transitionReservationStatus(input: {
  * releasing the old allocation. Any conflict rolls back cleanly, leaving the
  * original booking and its allocation untouched.
  */
-export function rescheduleReservationAtomically(input: {
+export async function rescheduleReservationAtomically(input: {
   reservationId: string;
   newDate: string;
   newTime: string;
@@ -1201,10 +1202,10 @@ export function rescheduleReservationAtomically(input: {
   actorRole: 'customer' | 'staff' | 'admin' | 'guest';
   preferredTableIds?: string[];
   now?: Date;
-}): StaffReservationView {
+}): Promise<StaffReservationView> {
   const now = input.now ?? new Date();
-  return runInTransaction((db) => {
-    const row = db
+  return await runInTransaction(async (db) => {
+    const row = await db
       .prepare('SELECT * FROM reservations WHERE id = ?')
       .get(input.reservationId) as Record<string, unknown> | undefined;
     if (!row) {
@@ -1228,7 +1229,7 @@ export function rescheduleReservationAtomically(input: {
       );
     }
 
-    const policy = getActiveBookingPolicy(db);
+    const policy = await getActiveBookingPolicy(db);
     const isStaff = input.actorRole === 'staff' || input.actorRole === 'admin';
     if (!isStaff && currentStatus === 'confirmed') {
       const startMs = Date.parse(String(row.start_utc));
@@ -1247,7 +1248,7 @@ export function rescheduleReservationAtomically(input: {
          (nextGuests < policy.minPartySize || nextGuests > policy.maxOnlinePartySize))) {
       throw new BookingError(400, 'invalid_party', 'Contact the café for this party size.');
     }
-    const { startUtc: newStartUtc, endUtc: newEndUtc } = validateInterval(db, {
+    const { startUtc: newStartUtc, endUtc: newEndUtc } = await validateInterval(db, {
       date: input.newDate, time: input.newTime, sourceChannel: String(row.source_channel),
     }, policy, now, isStaff);
 
@@ -1255,12 +1256,12 @@ export function rescheduleReservationAtomically(input: {
       ? String(row.assigned_table_ids_json)
       : null;
 
-    const settings = getCafeSettings();
-    const activeTables = listDiningTables(db).filter((t) => t.isActive);
+    const settings = await getCafeSettings();
+    const activeTables = (await listDiningTables(db)).filter((t) => t.isActive);
     const configured = settings.inventoryEnabled && activeTables.length > 0;
     if (currentStatus === 'confirmed' || nextAssignedJson || (configured && policy.pendingConsumesInventory)) {
-      requireInventory(configured, hasUnreconciledFutureConfirmed(db, input.newDate));
-      const fit = findAvailableAllocation(db, {
+      requireInventory(configured, await hasUnreconciledFutureConfirmed(db, input.newDate));
+      const fit = await findAvailableAllocation(db, {
         dateStr: input.newDate,
         startUtc: newStartUtc,
         endUtc: newEndUtc,
@@ -1277,17 +1278,17 @@ export function rescheduleReservationAtomically(input: {
         );
       }
       // Release old allocations and insert new ones inside the SAME transaction
-      db.prepare(
+      await db.prepare(
         "UPDATE reservation_allocations SET status = 'released', released_at = ? WHERE reservation_id = ? AND status = 'active'",
       ).run(now.toISOString(), input.reservationId);
-      insertAllocations(db, input.reservationId, fit.tableIds, newStartUtc, newEndUtc);
+      await insertAllocations(db, input.reservationId, fit.tableIds, newStartUtc, newEndUtc);
       nextAssignedJson = JSON.stringify(fit.tableIds);
     }
 
     const nextLabel = formatMinutes12Hour(parseTimeToMinutes(input.newTime));
     const nextVersion = currentVersion + 1;
     const nowIso = now.toISOString();
-    db.prepare(`
+    await db.prepare(`
       UPDATE reservations
       SET reservation_date = ?, arrival_time = ?, arrival_time_label = ?,
           start_utc = ?, end_utc = ?, guests = ?, version = ?,
@@ -1309,7 +1310,7 @@ export function rescheduleReservationAtomically(input: {
       currentVersion,
     );
 
-    recordReservationEvent(db, {
+    await recordReservationEvent(db, {
       reservationId: input.reservationId,
       eventType: 'rescheduled',
       fromStatus: currentStatus,
@@ -1319,8 +1320,8 @@ export function rescheduleReservationAtomically(input: {
       summary: `Rescheduled from ${String(row.reservation_date)} ${String(row.arrival_time)} to ${input.newDate} ${input.newTime} (${nextGuests} guests).`,
     });
 
-    cancelStaleReservationNotifications(db, input.reservationId);
-    enqueueReservationNotification(db, {
+    await cancelStaleReservationNotifications(db, input.reservationId);
+    await enqueueReservationNotification(db, {
       eventKey: `res:${input.reservationId}:v${nextVersion}:rescheduled`,
       reservationId: input.reservationId,
       recipientEmail: row.email ? String(row.email) : null,
@@ -1333,14 +1334,14 @@ export function rescheduleReservationAtomically(input: {
       template: 'booking_rescheduled',
     });
 
-    const updated = db
+    const updated = await db
       .prepare('SELECT * FROM reservations WHERE id = ?')
       .get(input.reservationId) as Record<string, unknown>;
-    return toStaffView(updated, policy, now);
+    return await toStaffView(updated, policy, now);
   });
 }
 
-export function listReservationsPaginated(filter: {
+export async function listReservationsPaginated(filter: {
   page?: number;
   pageSize?: number;
   date?: string;
@@ -1348,7 +1349,7 @@ export function listReservationsPaginated(filter: {
   kind?: string;
   source?: string;
   search?: string;
-}): { items: StaffReservationView[]; total: number; page: number; pageSize: number } {
+}): Promise<{ items: StaffReservationView[]; total: number; page: number; pageSize: number }> {
   const db = getDb();
   const page = Math.max(1, Number.isSafeInteger(filter.page) ? (filter.page as number) : 1);
   const pageSize = Math.min(
@@ -1395,30 +1396,30 @@ export function listReservationsPaginated(filter: {
   }
 
   const where = clauses.length > 0 ? `WHERE ${clauses.join(' AND ')}` : '';
-  const totalRow = db
+  const totalRow = await db
     .prepare(`SELECT COUNT(*) AS c FROM reservations ${where}`)
     .get(...params) as { c: number };
-  const rows = db
+  const rows = await db
     .prepare(
       `SELECT * FROM reservations ${where} ORDER BY reservation_date ASC, start_utc ASC, created_at DESC LIMIT ? OFFSET ?`,
     )
     .all(...params, pageSize, offset) as Array<Record<string, unknown>>;
 
-  const policy = getActiveBookingPolicy(db);
+  const policy = await getActiveBookingPolicy(db);
   return {
-    items: rows.map((r) => toStaffView(r, policy)),
+    items: (await Promise.all(rows.map(async (r) => await toStaffView(r, policy)))),
     total: Number(totalRow.c),
     page,
     pageSize,
   };
 }
 
-export function findAffectedConfirmedBookings(params: {
+export async function findAffectedConfirmedBookings(params: {
   date?: string;
   tableId?: string;
   startLocal?: string | null;
   endLocal?: string | null;
-}): StaffReservationView[] {
+}): Promise<StaffReservationView[]> {
   const db = getDb();
   const clauses = ["r.status = 'confirmed'"];
   const args: string[] = [];
@@ -1445,9 +1446,9 @@ export function findAffectedConfirmedBookings(params: {
     args.push(params.tableId);
   }
 
-  const rows = db
+  const rows = await db
     .prepare(`SELECT r.* FROM reservations r WHERE ${clauses.join(' AND ')} ORDER BY r.start_utc ASC`)
     .all(...args) as Array<Record<string, unknown>>;
-  const policy = getActiveBookingPolicy(db);
-  return rows.map((r) => toStaffView(r, policy));
+  const policy = await getActiveBookingPolicy(db);
+  return (await Promise.all(rows.map(async (r) => await toStaffView(r, policy))));
 }

@@ -1,6 +1,6 @@
 import { recipe } from '@/lib/media/sizes.mjs';
 import crypto from 'node:crypto';
-import type { DatabaseSync } from 'node:sqlite';
+import type { Database } from '@/lib/db';
 import { getDb, runInTransaction } from '@/lib/db';
 import {
   type DietType,
@@ -84,8 +84,8 @@ function publicPhoto(row: Record<string, unknown>) {
   };
 }
 
-export function getEditorialPhoto(surface: 'hero' | 'about' | 'celebrations' | 'auth') {
-  const row = getDb().prepare(`
+export async function getEditorialPhoto(surface: 'hero' | 'about' | 'celebrations' | 'auth') {
+  const row = await getDb().prepare(`
     SELECT ${publicMedia} FROM media_placements p JOIN media_assets m ON m.id=p.asset_id
     WHERE p.surface=? AND m.approval_status='approved' ORDER BY p.sort_order, p.created_at DESC LIMIT 1
   `).get(surface);
@@ -115,9 +115,9 @@ function mapMenuRow(row: Record<string, unknown>): AdminMenuItem {
   };
 }
 
-export function listAllMenuItems(): AdminMenuItem[] {
+export async function listAllMenuItems(): Promise<AdminMenuItem[]> {
   const db = getDb();
-  const rows = db
+  const rows = await db
     .prepare('SELECT * FROM menu_items ORDER BY sort_order ASC, name ASC')
     .all() as Array<Record<string, unknown>>;
   return rows.map(mapMenuRow);
@@ -127,11 +127,11 @@ export function listAllMenuItems(): AdminMenuItem[] {
  * Strict published-only query: filters approved=1, price_inr IS NOT NULL, and is_available=1
  * in SQL BEFORE sorting, counting, featuring, or limiting.
  */
-export function listPublicMenuItems(options?: {
+export async function listPublicMenuItems(options?: {
   offset?: number;
   featuredOnly?: boolean;
   limit?: number;
-}): AdminMenuItem[] {
+}): Promise<AdminMenuItem[]> {
   const db = getDb();
   const conditions = ['i.approved = 1', 'price_inr IS NOT NULL', 'is_available = 1'];
   if (options?.featuredOnly) {
@@ -141,7 +141,7 @@ export function listPublicMenuItems(options?: {
     options?.limit && Number.isSafeInteger(options.limit) && options.limit > 0
       ? `LIMIT ${Math.min(options.limit, 501)} OFFSET ${Number.isSafeInteger(options.offset) ? Math.max(0, options.offset ?? 0) : 0}`
       : '';
-  const rows = db
+  const rows = await db
     .prepare(
       `SELECT i.*, ${publicMedia} FROM menu_items i LEFT JOIN media_assets m
        ON m.id=i.asset_id AND m.approval_status='approved'
@@ -154,9 +154,9 @@ export function listPublicMenuItems(options?: {
   });
 }
 
-export function getMenuItemById(id: string): AdminMenuItem | null {
+export async function getMenuItemById(id: string): Promise<AdminMenuItem | null> {
   const db = getDb();
-  const row = db
+  const row = await db
     .prepare('SELECT * FROM menu_items WHERE id = ?')
     .get(id) as Record<string, unknown> | undefined;
   return row ? mapMenuRow(row) : null;
@@ -180,9 +180,9 @@ export interface MenuItemInput {
   sortOrder: number;
 }
 
-export function validateMenuItemInput(
+export async function validateMenuItemInput(
   raw: unknown,
-): { ok: true; data: MenuItemInput } | { ok: false; error: string } {
+): Promise<{ ok: true; data: MenuItemInput } | { ok: false; error: string }> {
   if (!raw || typeof raw !== 'object') {
     return { ok: false, error: 'Invalid menu item payload.' };
   }
@@ -228,7 +228,7 @@ export function validateMenuItemInput(
   if (diet !== 'veg' && diet !== 'non-veg' && diet !== 'unconfirmed') {
     return { ok: false, error: 'Invalid dietary label.' };
   }
-  const media = assetId && getDb().prepare('SELECT derivative_path FROM media_assets WHERE id=?').get(assetId);
+  const media = assetId && await getDb().prepare('SELECT derivative_path FROM media_assets WHERE id=?').get(assetId);
   if ((image || assetId) && (!media || !isSafeAssetPath(image) || media.derivative_path !== image)) {
     return { ok: false, error: 'Select a valid local or approved media library image.' };
   }
@@ -262,11 +262,11 @@ export function validateMenuItemInput(
   };
 }
 
-export function createMenuItem(input: MenuItemInput): AdminMenuItem {
+export async function createMenuItem(input: MenuItemInput): Promise<AdminMenuItem> {
   const db = getDb();
   const id = input.id || `item-${crypto.randomUUID().slice(0, 8)}`;
   const now = new Date().toISOString();
-  db.prepare(`
+  await db.prepare(`
     INSERT INTO menu_items (
       id, name, category, description, price_inr, diet, image, asset_id, alt,
       featured_on_home, approved, is_available, dietary_note, allergen_notes,
@@ -291,22 +291,22 @@ export function createMenuItem(input: MenuItemInput): AdminMenuItem {
     now,
     now,
   );
-  return getMenuItemById(id)!;
+  return (await getMenuItemById(id))!;
 }
 
-export function upsertMenuItem(input: MenuItemInput & { id: string }): AdminMenuItem {
-  const existing = getMenuItemById(input.id);
+export async function upsertMenuItem(input: MenuItemInput & { id: string }): Promise<AdminMenuItem> {
+  const existing = await getMenuItemById(input.id);
   if (existing) {
-    return updateMenuItem(input.id, input)!;
+    return (await updateMenuItem(input.id, input))!;
   }
-  return createMenuItem(input);
+  return await createMenuItem(input);
 }
 
-export function updateMenuItem(id: string, input: MenuItemInput): AdminMenuItem | null {
+export async function updateMenuItem(id: string, input: MenuItemInput): Promise<AdminMenuItem | null> {
   const db = getDb();
-  if (!getMenuItemById(id)) return null;
+  if (!await getMenuItemById(id)) return null;
   const now = new Date().toISOString();
-  db.prepare(`
+  await db.prepare(`
     UPDATE menu_items
     SET name = ?, category = ?, description = ?, price_inr = ?, diet = ?,
         image = ?, asset_id = ?, alt = ?, featured_on_home = ?, approved = ?,
@@ -330,12 +330,12 @@ export function updateMenuItem(id: string, input: MenuItemInput): AdminMenuItem 
     now,
     id,
   );
-  return getMenuItemById(id);
+  return await getMenuItemById(id);
 }
 
-export function deleteMenuItem(id: string): boolean {
+export async function deleteMenuItem(id: string): Promise<boolean> {
   const db = getDb();
-  const res = db.prepare('DELETE FROM menu_items WHERE id = ?').run(id);
+  const res = await db.prepare('DELETE FROM menu_items WHERE id = ?').run(id);
   return Number(res.changes) > 0;
 }
 
@@ -360,9 +360,9 @@ function mapGalleryRow(row: Record<string, unknown>): AdminGalleryPhoto {
   };
 }
 
-export function listAllGalleryPhotos(): AdminGalleryPhoto[] {
+export async function listAllGalleryPhotos(): Promise<AdminGalleryPhoto[]> {
   const db = getDb();
-  const rows = db
+  const rows = await db
     .prepare('SELECT * FROM gallery_photos ORDER BY sort_order ASC, id ASC')
     .all() as Array<Record<string, unknown>>;
   return rows.map(mapGalleryRow);
@@ -371,10 +371,10 @@ export function listAllGalleryPhotos(): AdminGalleryPhoto[] {
 /**
  * Strict published-only gallery query: filters owner-approved rows BEFORE sorting/limiting.
  */
-export function listPublicGalleryPhotos(options?: {
+export async function listPublicGalleryPhotos(options?: {
   featuredOnly?: boolean;
   limit?: number;
-}): AdminGalleryPhoto[] {
+}): Promise<AdminGalleryPhoto[]> {
   const db = getDb();
   const conditions = ["source_status = 'owner-approved'"];
   if (options?.featuredOnly) {
@@ -384,7 +384,7 @@ export function listPublicGalleryPhotos(options?: {
     options?.limit && Number.isSafeInteger(options.limit) && options.limit > 0
       ? `LIMIT ${options.limit}`
       : '';
-  const rows = db
+  const rows = await db
     .prepare(
       `SELECT g.*, ${publicMedia} FROM gallery_photos g JOIN media_assets m
        ON m.id=g.asset_id AND m.approval_status='approved'
@@ -394,9 +394,9 @@ export function listPublicGalleryPhotos(options?: {
   return rows.map(row => mapGalleryRow({ ...row, ...publicPhoto(row) }));
 }
 
-export function getGalleryPhotoById(id: string): AdminGalleryPhoto | null {
+export async function getGalleryPhotoById(id: string): Promise<AdminGalleryPhoto | null> {
   const db = getDb();
-  const row = db
+  const row = await db
     .prepare('SELECT * FROM gallery_photos WHERE id = ?')
     .get(id) as Record<string, unknown> | undefined;
   return row ? mapGalleryRow(row) : null;
@@ -416,9 +416,9 @@ export interface GalleryPhotoInput {
   sortOrder: number;
 }
 
-export function validateGalleryInput(
+export async function validateGalleryInput(
   raw: unknown,
-): { ok: true; data: GalleryPhotoInput } | { ok: false; error: string } {
+): Promise<{ ok: true; data: GalleryPhotoInput } | { ok: false; error: string }> {
   if (!raw || typeof raw !== 'object') {
     return { ok: false, error: 'Invalid gallery payload.' };
   }
@@ -438,7 +438,7 @@ export function validateGalleryInput(
   const height = Number(obj.height ?? 900);
   const sortOrder = Number(obj.sortOrder ?? 100);
 
-  const media = assetId && getDb().prepare('SELECT * FROM media_assets WHERE id=?').get(assetId);
+  const media = assetId && await getDb().prepare('SELECT * FROM media_assets WHERE id=?').get(assetId);
   if (!media || media.derivative_path !== src || !isSafeAssetPath(src) ||
       (sourceStatus === 'owner-approved' && media.approval_status !== 'approved')) {
     return { ok: false, error: 'Select a valid media asset path.' };
@@ -477,11 +477,11 @@ export function validateGalleryInput(
   };
 }
 
-export function createGalleryPhoto(input: GalleryPhotoInput): AdminGalleryPhoto {
+export async function createGalleryPhoto(input: GalleryPhotoInput): Promise<AdminGalleryPhoto> {
   const db = getDb();
   const id = `gal-${crypto.randomUUID().slice(0, 8)}`;
   const now = new Date().toISOString();
-  db.prepare(`
+  await db.prepare(`
     INSERT INTO gallery_photos (
       id, src, asset_id, alt, caption, category, width, height, aspect_class,
       source_status, featured_on_home, sort_order, created_at, updated_at
@@ -502,17 +502,17 @@ export function createGalleryPhoto(input: GalleryPhotoInput): AdminGalleryPhoto 
     now,
     now,
   );
-  return getGalleryPhotoById(id)!;
+  return (await getGalleryPhotoById(id))!;
 }
 
-export function updateGalleryPhoto(
+export async function updateGalleryPhoto(
   id: string,
   input: GalleryPhotoInput,
-): AdminGalleryPhoto | null {
+): Promise<AdminGalleryPhoto | null> {
   const db = getDb();
-  if (!getGalleryPhotoById(id)) return null;
+  if (!await getGalleryPhotoById(id)) return null;
   const now = new Date().toISOString();
-  db.prepare(`
+  await db.prepare(`
     UPDATE gallery_photos
     SET src = ?, asset_id = ?, alt = ?, caption = ?, category = ?, width = ?, height = ?,
         aspect_class = ?, source_status = ?, featured_on_home = ?, sort_order = ?, updated_at = ?
@@ -532,12 +532,12 @@ export function updateGalleryPhoto(
     now,
     id,
   );
-  return getGalleryPhotoById(id);
+  return await getGalleryPhotoById(id);
 }
 
-export function deleteGalleryPhoto(id: string): boolean {
+export async function deleteGalleryPhoto(id: string): Promise<boolean> {
   const db = getDb();
-  const res = db.prepare('DELETE FROM gallery_photos WHERE id = ?').run(id);
+  const res = await db.prepare('DELETE FROM gallery_photos WHERE id = ?').run(id);
   return Number(res.changes) > 0;
 }
 
@@ -554,21 +554,21 @@ function mapFaqRow(row: Record<string, unknown>): AdminFaqItem {
   };
 }
 
-export function listFaqs(publishedOnly = false): AdminFaqItem[] {
+export async function listFaqs(publishedOnly = false): Promise<AdminFaqItem[]> {
   const db = getDb();
   const rows = (
     publishedOnly
-      ? db
+      ? await db
           .prepare('SELECT * FROM faqs WHERE is_published = 1 ORDER BY sort_order ASC, id ASC')
           .all()
-      : db.prepare('SELECT * FROM faqs ORDER BY sort_order ASC, id ASC').all()
+      : await db.prepare('SELECT * FROM faqs ORDER BY sort_order ASC, id ASC').all()
   ) as Array<Record<string, unknown>>;
   return rows.map(mapFaqRow);
 }
 
-export function getFaqById(id: string): AdminFaqItem | null {
+export async function getFaqById(id: string): Promise<AdminFaqItem | null> {
   const db = getDb();
-  const row = db
+  const row = await db
     .prepare('SELECT * FROM faqs WHERE id = ?')
     .get(id) as Record<string, unknown> | undefined;
   return row ? mapFaqRow(row) : null;
@@ -613,32 +613,32 @@ export function validateFaqInput(
   };
 }
 
-export function createFaq(input: FaqInput): AdminFaqItem {
+export async function createFaq(input: FaqInput): Promise<AdminFaqItem> {
   const db = getDb();
   const id = `faq-${crypto.randomUUID().slice(0, 8)}`;
   const now = new Date().toISOString();
-  db.prepare(`
+  await db.prepare(`
     INSERT INTO faqs (id, question, answer, sort_order, is_published, created_at, updated_at)
     VALUES (?, ?, ?, ?, ?, ?, ?)
   `).run(id, input.question, input.answer, input.sortOrder, input.isPublished ? 1 : 0, now, now);
-  return getFaqById(id)!;
+  return (await getFaqById(id))!;
 }
 
-export function updateFaq(id: string, input: FaqInput): AdminFaqItem | null {
+export async function updateFaq(id: string, input: FaqInput): Promise<AdminFaqItem | null> {
   const db = getDb();
-  if (!getFaqById(id)) return null;
+  if (!await getFaqById(id)) return null;
   const now = new Date().toISOString();
-  db.prepare(`
+  await db.prepare(`
     UPDATE faqs
     SET question = ?, answer = ?, sort_order = ?, is_published = ?, updated_at = ?
     WHERE id = ?
   `).run(input.question, input.answer, input.sortOrder, input.isPublished ? 1 : 0, now, id);
-  return getFaqById(id);
+  return await getFaqById(id);
 }
 
-export function deleteFaq(id: string): boolean {
+export async function deleteFaq(id: string): Promise<boolean> {
   const db = getDb();
-  const res = db.prepare('DELETE FROM faqs WHERE id = ?').run(id);
+  const res = await db.prepare('DELETE FROM faqs WHERE id = ?').run(id);
   return Number(res.changes) > 0;
 }
 
@@ -671,9 +671,9 @@ function mapSettingsRow(row: Record<string, unknown>): CafeSettingsRecord {
   };
 }
 
-export function getCafeSettings(): CafeSettingsRecord {
+export async function getCafeSettings(): Promise<CafeSettingsRecord> {
   const db = getDb();
-  const row = db
+  const row = await db
     .prepare('SELECT * FROM cafe_settings WHERE id = 1')
     .get() as Record<string, unknown> | undefined;
   if (!row) {
@@ -770,13 +770,13 @@ export function validateCafeSettingsInput(
   };
 }
 
-export function updateCafeSettings(
+export async function updateCafeSettings(
   input: Omit<CafeSettingsRecord, 'updatedAt'>,
-  transaction?: DatabaseSync,
-): CafeSettingsRecord {
-  return runInTransaction((db) => {
+  transaction?: Database,
+): Promise<CafeSettingsRecord> {
+  return await runInTransaction(async (db) => {
     const now = new Date().toISOString();
-    db.prepare(`
+    await db.prepare(`
       UPDATE cafe_settings
       SET hours_opens = ?, hours_closes = ?, hours_display = ?, last_arrival = ?,
           interval_minutes = ?, phone_display = ?, phone_e164 = ?, whatsapp_number = ?,
@@ -804,7 +804,7 @@ export function updateCafeSettings(
       input.inventoryEnabled ? 1 : 0,
       now,
     );
-    const row = db
+    const row = await db
       .prepare('SELECT * FROM cafe_settings WHERE id = 1')
       .get() as Record<string, unknown>;
     return mapSettingsRow(row);
@@ -825,9 +825,9 @@ const CONTENT_DEFAULTS: SiteContentMap = {
     'Food Park Ashiyana, opposite NABARD, Sector H, LDA Colony, Lucknow, Uttar Pradesh 226012, India.',
 };
 
-export function getSiteContent(): SiteContentMap {
+export async function getSiteContent(): Promise<SiteContentMap> {
   const db = getDb();
-  const rows = db
+  const rows = await db
     .prepare('SELECT key, value FROM site_content')
     .all() as Array<{ key: string; value: string }>;
   const map: SiteContentMap = { ...CONTENT_DEFAULTS };
@@ -848,13 +848,13 @@ export function isSiteContentUpdate(value: unknown): value is Partial<SiteConten
   );
 }
 
-export function updateSiteContent(
+export async function updateSiteContent(
   updates: Partial<SiteContentMap>,
   actorUserId: string,
-  transaction?: DatabaseSync,
-): SiteContentMap {
+  transaction?: Database,
+): Promise<SiteContentMap> {
   if (!isSiteContentUpdate(updates)) throw new Error('Invalid homepage copy.');
-  return runInTransaction((db) => {
+  return await runInTransaction(async (db) => {
     const now = new Date().toISOString();
     const stmt = db.prepare(`
       INSERT INTO site_content (key, value, updated_by, updated_at)
@@ -863,8 +863,8 @@ export function updateSiteContent(
     `);
     for (const key of Object.keys(CONTENT_DEFAULTS) as Array<keyof SiteContentMap>) {
       const val = updates[key];
-      if (val !== undefined) stmt.run(key, val.trim(), actorUserId, now);
+      if (val !== undefined) await stmt.run(key, val.trim(), actorUserId, now);
     }
-    return getSiteContent();
+    return await getSiteContent();
   }, transaction);
 }

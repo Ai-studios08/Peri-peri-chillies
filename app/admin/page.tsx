@@ -28,12 +28,12 @@ export default async function AdminOverviewPage() {
 
   const isAdmin = hasPermission(session.user.role, 'settings:manage');
   const todayIST = getTodayKolkataDateString();
-  const stats = getAdminOverviewStats(todayIST);
-  const settings = getCafeSettings();
-  const policy = getActiveBookingPolicy();
+  const stats = await getAdminOverviewStats(todayIST);
+  const settings = await getCafeSettings();
+  const policy = await getActiveBookingPolicy();
   const mail = getMailTransportStatus();
-  const recentPending = listReservationsPaginated({ status: 'pending', page: 1, pageSize: 6 }).items;
-  const recentLogs = isAdmin ? listAuditLogs(6) : [];
+  const recentPending = (await listReservationsPaginated({ status: 'pending', page: 1, pageSize: 6 })).items;
+  const recentLogs = isAdmin ? await listAuditLogs(6) : [];
 
   const cards = [
     {

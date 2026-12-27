@@ -1,15 +1,19 @@
 # Perii Chillies – Ashiyana (Live Reservation Service & Web App)
 
-Multi-page Next.js 15 (App Router, TypeScript, Tailwind CSS) web application for **Perii Chillies – Ashiyana**, Lucknow, featuring a public café site, a dual-channel **Book online** + **Book via WhatsApp** table and celebration reservation engine backed by SQLite, durable guest receipts, customer accounts, least-privilege `staff` booking diary, and a full `admin` console.
+Multi-page Next.js 15 (App Router, TypeScript, Tailwind CSS) web application for **Perii Chillies – Ashiyana**, Lucknow, featuring a public café site, a dual-channel **Book online** + **Book via WhatsApp** table and celebration reservation engine backed by PostgreSQL on Amplify or SQLite on a local host, durable guest receipts, customer accounts, least-privilege `staff` booking diary, and a full `admin` console.
 
 > **Publication state:** Private pre-launch checkout (`publicLaunchApproved: false`, `noindex` until owner sign-off and validated `NEXT_PUBLIC_SITE_URL`). Demo mode flags and sample startup content have been completely removed.
+
+## Hosting
+
+For AWS use the [Amplify Gen 3 deployment guide](docs/AMPLIFY.md). SQLite commands below apply only to local development and single-host installations.
 
 ## Routes
 
 ### Public & Discovery
 - `/` — Homepage (editorial hero, highlights, published menu preview, vibe, occasions, published gallery preview, conversion CTAs, JSON-LD when launch-approved)
 - `/about` — About & Our Vibe
-- `/menu` — Searchable & filterable dine-in digital menu (published-only SQLite rows; clear empty-state fallback with booking/call links until menu items are published)
+- `/menu` — Searchable & filterable dine-in digital menu (published rows; clear empty-state fallback with booking/call links until menu items are published)
 - `/gallery` — Published gallery with native `<dialog>` lightbox & Instagram link
 - `/celebrations` — Group celebration occasions, **Enquire online** / **Enquire via WhatsApp** choice & deep links into `/reservation?occasion=...`
 - `/reservation` — IST-aware **Book online** (instant atomic confirmation when inventory is active, otherwise pending request) & **Book via WhatsApp** (chat-only or saved pending `PCT` request)
@@ -88,7 +92,7 @@ Requires **Node.js 22+** (tested on `v22.15.1` with built-in `node:sqlite`).
 5. Check `/admin/tables` before closing a date or disabling a table so affected confirmed guests are contacted and resolved explicitly.
 
 ## Release Prerequisites
-- Confirm hosting architecture: single Node host with persistent local disk keeps SQLite + off-host backups; serverless/multi-instance hosting requires migrating to managed PostgreSQL.
+- Confirm hosting architecture: single Node host with persistent local disk keeps SQLite + off-host backups; Amplify uses managed PostgreSQL and private S3.
 - Complete every item in `docs/OWNER-CHECKLIST.md` before enabling `inventoryEnabled`, `whatsappConfirmed`, or `publicLaunchApproved`.
 - Configure live SMTP credentials (`LOCAL_MAILBOX_ENABLED=false`) and schedule `npm run outbox:process`.
 - Run both npm audits. Read [shift procedures and rollout](docs/RECOVERY-CHECKPOINT.md), the [owner checklist](docs/OWNER-CHECKLIST.md) and the [shot list](docs/photography.json). Back up private media separately from SQLite. Ship the non-public legacy inputs with the preparation job.

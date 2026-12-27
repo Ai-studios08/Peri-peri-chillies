@@ -37,6 +37,9 @@ export function loadLocalEnv(rootDir = ROOT_DIR) {
 }
 
 export function resolveDatabasePath(explicitPath) {
+  if (!explicitPath && (process.env.DATABASE_URL || process.env.AMPLIFY_BACKEND_BRANCH_ARN || process.env.AMPLIFY_DATABASE_HOST)) {
+    throw new Error('This maintenance command only supports local SQLite. See docs/AMPLIFY.md for PostgreSQL.');
+  }
   const configured =
     explicitPath || process.env.DATABASE_PATH || '.data/perii-chillies.sqlite';
   return path.isAbsolute(configured)

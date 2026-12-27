@@ -9,19 +9,19 @@ import {
 } from '@/lib/repositories/reservations';
 
 export async function GET(req: NextRequest) {
-  const auth = requireApiPermission(req, 'admin:access');
+  const auth = await requireApiPermission(req, 'admin:access');
   if (!auth.ok) return auth.response;
 
   const todayIST = getTodayKolkataDateString();
   const canReadAudit = hasPermission(auth.session.user.role, 'audit:read');
-  const stats = getAdminOverviewStats(todayIST);
+  const stats = await getAdminOverviewStats(todayIST);
   return NextResponse.json({
     todayIST,
     stats: canReadAudit ? stats : {
       activeTables: stats.activeTables, pendingReservations: stats.pendingReservations,
       todayReservations: stats.todayReservations, upcomingGuests: stats.upcomingGuests,
     },
-    recentReservations: listAllReservations({ status: 'pending', pageSize: 6 }),
-    recentLogs: canReadAudit ? listAuditLogs(8) : [],
+    recentReservations: await listAllReservations({ status: 'pending', pageSize: 6 }),
+    recentLogs: canReadAudit ? await listAuditLogs(8) : [],
   });
 }

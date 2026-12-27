@@ -12,7 +12,7 @@ export async function PATCH(
   const guardError = guardMutationRequest(req);
   if (guardError) return guardError;
 
-  const auth = requireApiPermission(req, 'users:manage');
+  const auth = await requireApiPermission(req, 'users:manage');
   if (!auth.ok) return auth.response;
 
   const bodyResult = await readJsonBody(req);
@@ -40,7 +40,7 @@ export async function PATCH(
   }
 
   const { id } = await context.params;
-  const result = adminUpdateUserAccess(id, auth.session.user.id, update);
+  const result = await adminUpdateUserAccess(id, auth.session.user.id, update);
   if (!result.ok) {
     if (result.code === 'not_found') {
       return NextResponse.json({ error: 'User not found.' }, { status: 404 });
@@ -57,7 +57,7 @@ export async function PATCH(
     );
   }
 
-  recordAuditEvent({
+  await recordAuditEvent({
     actorUserId: auth.session.user.id,
     actorEmail: auth.session.user.email,
     action: 'admin.user.access_updated',

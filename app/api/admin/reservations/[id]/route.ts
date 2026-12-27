@@ -17,15 +17,15 @@ export async function GET(
   req: NextRequest,
   context: { params: Promise<{ id: string }> },
 ) {
-  const auth = requireApiPermission(req, 'reservation:manage_all');
+  const auth = await requireApiPermission(req, 'reservation:manage_all');
   if (!auth.ok) return auth.response;
 
   const { id } = await context.params;
-  const reservation = getReservationByIdForStaff(id);
+  const reservation = await getReservationByIdForStaff(id);
   if (!reservation) {
     return NextResponse.json({ error: 'Reservation not found.' }, { status: 404 });
   }
-  return NextResponse.json({ reservation, events: listReservationEvents(id) });
+  return NextResponse.json({ reservation, events: await listReservationEvents(id) });
 }
 
 export async function PATCH(
@@ -35,7 +35,7 @@ export async function PATCH(
   const guardError = guardMutationRequest(req);
   if (guardError) return guardError;
 
-  const auth = requireApiPermission(req, 'reservation:manage_all');
+  const auth = await requireApiPermission(req, 'reservation:manage_all');
   if (!auth.ok) return auth.response;
 
   const bodyResult = await readJsonBody(req);
@@ -75,7 +75,7 @@ export async function PATCH(
           { status: 400 },
         );
       }
-      const moved = rescheduleReservationAtomically({
+      const moved = await rescheduleReservationAtomically({
         reservationId: id,
         newDate: body.newDate,
         newTime: body.newTime,
@@ -85,7 +85,7 @@ export async function PATCH(
         actorRole: auth.session.user.role,
         preferredTableIds,
       });
-      recordAuditEvent({
+      await recordAuditEvent({
         actorUserId: auth.session.user.id,
         actorEmail: auth.session.user.email,
         action: 'admin.reservation.reschedule',
@@ -95,7 +95,7 @@ export async function PATCH(
       });
       return NextResponse.json({
         reservation: moved,
-        events: listReservationEvents(id),
+        events: await listReservationEvents(id),
       });
     }
 
@@ -120,7 +120,7 @@ export async function PATCH(
           ? body.internalNote
           : null;
 
-    const updated = transitionReservationStatus({
+    const updated = await transitionReservationStatus({
       reservationId: id,
       targetStatus: status as ReservationStatus,
       expectedVersion,
@@ -132,7 +132,7 @@ export async function PATCH(
       enforceCutoff: false,
     });
 
-    recordAuditEvent({
+    await recordAuditEvent({
       actorUserId: auth.session.user.id,
       actorEmail: auth.session.user.email,
       action: 'admin.reservation.update',
@@ -143,7 +143,7 @@ export async function PATCH(
 
     return NextResponse.json({
       reservation: updated,
-      events: listReservationEvents(id),
+      events: await listReservationEvents(id),
     });
   } catch (err) {
     if (err instanceof BookingError) {

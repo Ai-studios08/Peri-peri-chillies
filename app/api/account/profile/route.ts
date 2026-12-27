@@ -6,7 +6,7 @@ import { updateOwnProfile } from '@/lib/repositories/users';
 import { normalizeIndianPhone } from '@/lib/validation';
 
 export async function GET(req: NextRequest) {
-  const auth = requireApiPermission(req, 'profile:read_own');
+  const auth = await requireApiPermission(req, 'profile:read_own');
   if (!auth.ok) return auth.response;
 
   return NextResponse.json({
@@ -24,7 +24,7 @@ export async function PATCH(req: NextRequest) {
   const guardError = guardMutationRequest(req);
   if (guardError) return guardError;
 
-  const auth = requireApiPermission(req, 'profile:update_own');
+  const auth = await requireApiPermission(req, 'profile:update_own');
   if (!auth.ok) return auth.response;
 
   const bodyResult = await readJsonBody(req);
@@ -53,12 +53,12 @@ export async function PATCH(req: NextRequest) {
   }
 
   // Strictly ignores any role/isActive fields supplied by the client
-  const updated = updateOwnProfile(auth.session.user.id, { name, phoneE164 });
+  const updated = await updateOwnProfile(auth.session.user.id, { name, phoneE164 });
   if (!updated) {
     return NextResponse.json({ error: 'Account not found.' }, { status: 404 });
   }
 
-  recordAuditEvent({
+  await recordAuditEvent({
     actorUserId: auth.session.user.id,
     actorEmail: auth.session.user.email,
     action: 'account.profile.update',

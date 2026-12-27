@@ -4,10 +4,10 @@ import { requireApiPermission } from '@/lib/auth/session';
 import { getCafeSettings } from '@/lib/repositories/content';
 
 export async function GET(req: NextRequest) {
-  const auth = requireApiPermission(req, 'settings:manage');
+  const auth = await requireApiPermission(req, 'settings:manage');
   if (!auth.ok) return auth.response;
 
-  return NextResponse.json({ settings: getCafeSettings() });
+  return NextResponse.json({ settings: await getCafeSettings() });
 }
 
 export function PATCH(req: NextRequest) {

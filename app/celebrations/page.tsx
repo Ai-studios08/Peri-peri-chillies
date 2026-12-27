@@ -26,7 +26,7 @@ const OCCASION_CARDS = [
 ] as const;
 
 export default async function CelebrationsPage() {
-  const settings = getCafeSettings();
+  const settings = await getCafeSettings();
   const session = await getCurrentSession();
   const initialUser = session
     ? {

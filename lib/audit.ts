@@ -25,9 +25,9 @@ export interface AuditLogEntry {
  * Persists a concise, non-secret audit record for sensitive auth and admin operations.
  * Never pass passwords, reset tokens, session tokens, or full phone PII into summary.
  */
-export function recordAuditEvent(input: AuditEventInput): void {
+export async function recordAuditEvent(input: AuditEventInput): Promise<void> {
   const db = getDb();
-  db.prepare(`
+  await db.prepare(`
     INSERT INTO audit_logs (
       id, actor_user_id, actor_email, action, entity_type, entity_id, summary, created_at
     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
@@ -43,10 +43,10 @@ export function recordAuditEvent(input: AuditEventInput): void {
   );
 }
 
-export function listAuditLogs(limit = 100): AuditLogEntry[] {
+export async function listAuditLogs(limit = 100): Promise<AuditLogEntry[]> {
   const safeLimit = Math.min(250, Math.max(1, Math.floor(limit)));
   const db = getDb();
-  const rows = db
+  const rows = await db
     .prepare(`
       SELECT id, actor_user_id, actor_email, action, entity_type, entity_id, summary, created_at
       FROM audit_logs

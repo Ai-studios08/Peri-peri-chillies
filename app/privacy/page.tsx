@@ -14,8 +14,8 @@ export const metadata: Metadata = buildPageMetadata({
   path: '/privacy',
 });
 
-export default function PrivacyPolicyPage() {
-  const settings = getCafeSettings();
+export default async function PrivacyPolicyPage() {
+  const settings = await getCafeSettings();
 
   return (
     <div className="site-shell page-space">

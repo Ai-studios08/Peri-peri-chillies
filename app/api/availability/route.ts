@@ -33,7 +33,7 @@ export async function GET(req: NextRequest) {
   }
 
   try {
-    const result = getAvailability({
+    const result = await getAvailability({
       date: dateParam,
       guests,
       kind,

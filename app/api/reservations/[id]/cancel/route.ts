@@ -15,10 +15,10 @@ export async function POST(
   if (guardError) return guardError;
 
   const { id } = await context.params;
-  const session = getSessionFromRequest(req);
-  const guestCap = getGuestAccessFromRequest(req);
+  const session = await getSessionFromRequest(req);
+  const guestCap = await getGuestAccessFromRequest(req);
 
-  const target = getReservationByIdForCustomer(id);
+  const target = await getReservationByIdForCustomer(id);
   const authorizedBySession =
     session !== null && target !== null && canAccessReservation(session.user, target.userId);
   const authorizedByGuest =
@@ -33,7 +33,7 @@ export async function POST(
 
   const isStaff = session?.user.role === 'admin' || session?.user.role === 'staff';
   try {
-    const updated = transitionReservationStatus({
+    const updated = await transitionReservationStatus({
       reservationId: id,
       targetStatus: 'cancelled',
       actorUserId: session?.user.id ?? null,
@@ -41,7 +41,7 @@ export async function POST(
       enforceCutoff: !isStaff,
     });
 
-    recordAuditEvent({
+    await recordAuditEvent({
       actorUserId: session?.user.id ?? null,
       actorEmail: session ? session.user.email : 'guest-receipt',
       action: 'reservation.cancelled',
@@ -50,7 +50,7 @@ export async function POST(
       summary: `Cancelled ${updated.referenceCode}`,
     });
 
-    return NextResponse.json({ reservation: getReservationByIdForCustomer(updated.id) });
+    return NextResponse.json({ reservation: await getReservationByIdForCustomer(updated.id) });
   } catch (err) {
     if (err instanceof BookingError) {
       return NextResponse.json({ error: err.message, code: err.code }, { status: err.statusCode });

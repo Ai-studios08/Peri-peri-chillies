@@ -37,8 +37,8 @@ import { buildGeneralWhatsAppEnquiryUrl } from '@/lib/whatsapp';
 
 export const dynamic = 'force-dynamic';
 
-export function generateMetadata(): Metadata {
-  const photo = getEditorialPhoto('hero');
+export async function generateMetadata(): Promise<Metadata> {
+  const photo = await getEditorialPhoto('hero');
   return buildPageMetadata({
     ogImagePath: photo?.src,
     title: 'Perii Chillies – Ashiyana | Food, Coffee & Table Bookings in Lucknow',
@@ -49,18 +49,18 @@ export function generateMetadata(): Metadata {
   });
 }
 
-export default function HomePage() {
+export default async function HomePage() {
   const siteOrigin = getValidatedSiteOrigin();
-  const settings = getCafeSettings();
-  const content = getSiteContent();
-  const featuredMenu = listPublicMenuItems({ featuredOnly: true, limit: 6 });
-  const previewGallery = listPublicGalleryPhotos({ featuredOnly: true, limit: 4 });
+  const settings = await getCafeSettings();
+  const content = await getSiteContent();
+  const featuredMenu = await listPublicMenuItems({ featuredOnly: true, limit: 6 });
+  const previewGallery = await listPublicGalleryPhotos({ featuredOnly: true, limit: 4 });
   const directWhatsappUrl = buildGeneralWhatsAppEnquiryUrl({
     whatsappNumber: settings.whatsappNumber,
     whatsappConfirmed: settings.whatsappConfirmed,
   });
 
-  const photo = getEditorialPhoto('hero');
+  const photo = await getEditorialPhoto('hero');
   const structuredData = {
     ...(photo && siteOrigin ? { image: siteOrigin + photo.src } : {}),
     '@context': 'https://schema.org',
@@ -87,7 +87,7 @@ export default function HomePage() {
       latitude: businessConfig.maps.latitude,
       longitude: businessConfig.maps.longitude,
     },
-    openingHoursSpecification: listServiceHours().filter(day => day.isOpen).map(day => ({
+    openingHoursSpecification: (await listServiceHours()).filter(day => day.isOpen).map(day => ({
       '@type': 'OpeningHoursSpecification', dayOfWeek: DAY_NAMES_LONG[day.dayOfWeek],
       opens: day.opensLocal, closes: day.closesLocal,
     })),

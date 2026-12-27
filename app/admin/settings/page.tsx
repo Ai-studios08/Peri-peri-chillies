@@ -25,10 +25,10 @@ export default async function AdminSettingsPage() {
       </header>
 
       <SettingsManager
-        initialSettings={getCafeSettings()}
-        initialPolicy={getActiveBookingPolicy()}
-        initialHours={listServiceHours()}
-        initialContent={getSiteContent()}
+        initialSettings={await getCafeSettings()}
+        initialPolicy={await getActiveBookingPolicy()}
+        initialHours={await listServiceHours()}
+        initialContent={await getSiteContent()}
       />
     </div>
   );

@@ -17,11 +17,11 @@ export async function POST(req: NextRequest) {
   const guardError = guardMutationRequest(req);
   if (guardError) return guardError;
 
-  const auth = requireApiPermission(req, 'profile:update_own');
+  const auth = await requireApiPermission(req, 'profile:update_own');
   if (!auth.ok) return auth.response;
 
   const ip = getClientIp(req);
-  const rl = checkRateLimit({
+  const rl = await checkRateLimit({
     key: `password-change:${auth.session.user.id}:${ip}`,
     limit: 10,
     windowMs: 15 * 60 * 1000,
@@ -61,7 +61,7 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const updated = changeOwnPassword(
+  const updated = await changeOwnPassword(
     auth.session.user.id,
     currentPassword,
     newPassword,
@@ -74,12 +74,12 @@ export async function POST(req: NextRequest) {
   }
 
   // Re-issue a fresh session cookie for this device; all prior sessions were revoked.
-  const { token, expiresAt } = createSessionRecord(
+  const { token, expiresAt } = await createSessionRecord(
     auth.session.user.id,
     updated.sessionVersion,
   );
 
-  recordAuditEvent({
+  await recordAuditEvent({
     actorUserId: auth.session.user.id,
     actorEmail: auth.session.user.email,
     action: 'account.password.changed',
