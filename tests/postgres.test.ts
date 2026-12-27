@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { readFileSync, readdirSync } from 'node:fs';
 import { Client } from 'pg';
 import { NextRequest } from 'next/server';
-import sharp from 'sharp';
+import sharp from 'cafe-image-engine';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { GET as media } from '@/app/api/media/[id]/route';
 import { closePostgresForTests, getDb, runInTransaction } from '@/lib/db';

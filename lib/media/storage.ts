@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import { writeMedia, hasBucket } from './objects';
 import path from 'node:path';
-import sharp from 'sharp';
+import sharp from 'cafe-image-engine';
 import { prepareVariants } from './variants.mjs';
 import { getDb, runInTransaction } from '@/lib/db';
 import type { MediaApprovalStatus } from '@/lib/constants';
