@@ -60,15 +60,21 @@ export function MenuExplorer({
       <div className="rounded-2xl border border-border bg-warm-white px-4 py-9 text-center sm:p-12">
         <UtensilsCrossed className="mx-auto h-8 w-8 text-chilli" aria-hidden="true" />
         <h2 className="font-display mt-3 text-xl font-bold text-charcoal">
-          {menuPdfUrl ? 'Our dine-in menu' : 'Full dine-in menu coming soon'}
+          {menuPdfUrl ? 'Our dine-in menu' : 'What’s on the menu today?'}
         </h2>
         <p className="mx-auto mt-2 max-w-md text-sm text-muted">
           {menuPdfUrl
             ? `Browse our menu in the PDF or call ${phoneDisplay} to check today’s selection.`
-            : `We’re updating the menu with confirmed prices. Please call ${phoneDisplay} or book a table to check today’s selection.`}
+            : `Call the café for today’s dishes, prices and dietary options.`}
         </p>
         <div className="mt-5 flex flex-wrap justify-center gap-3">
           {pdfLink}
+          {!menuPdfUrl && (
+            <a href={`tel:${phoneDisplay.replace(/[^+0-9]/g, '')}`}
+              className="inline-flex min-h-[44px] items-center rounded-xl border border-border px-5 py-2 text-sm font-bold text-charcoal">
+              Call {phoneDisplay}
+            </a>
+          )}
           <Link
             href="/reservation"
             className="inline-flex min-h-[44px] items-center rounded-xl bg-chilli px-5 py-2 text-sm font-bold text-warm-white"
@@ -250,7 +256,7 @@ export function MenuExplorer({
                     </span>
                   ) : (
                     <span className="text-xs font-semibold text-coffee">
-                      Price on owner confirmation
+                      Ask about today’s price
                     </span>
                   )}
 

@@ -15,7 +15,7 @@ export const dynamic = 'force-dynamic';
 export const metadata: Metadata = buildPageMetadata({
   title: 'Table Reservation',
   description:
-    'Book a table online or via WhatsApp at Perii Chillies – Ashiyana, Lucknow. Real-time IST slots, durable booking receipts, and easy management.',
+    'Book a table online at Perii Chillies – Ashiyana, Lucknow. Choose a time and manage your visit online.',
   path: '/reservation',
 });
 
@@ -51,7 +51,7 @@ export default async function ReservationPage({
           <div className="min-w-0 space-y-5 lg:col-span-5 lg:space-y-6">
             <header>
               <p className="text-xs font-bold tracking-[0.16em] text-chilli uppercase">
-                Online & WhatsApp Bookings
+                {directWhatsappUrl ? 'Online & WhatsApp Bookings' : 'Table reservations'}
               </p>
               <h1 className="font-display mt-2 text-4xl font-extrabold tracking-tight text-charcoal sm:text-5xl xl:text-6xl">
                 Your table awaits.

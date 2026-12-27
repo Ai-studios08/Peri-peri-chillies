@@ -43,7 +43,7 @@ export async function generateMetadata(): Promise<Metadata> {
     ogImagePath: photo?.src,
     title: 'Perii Chillies – Ashiyana | Food, Coffee & Table Bookings in Lucknow',
     description:
-      'Visit Perii Chillies – Ashiyana inside Food Park Ashiyana, opposite NABARD, Lucknow. Book a table online or chat on WhatsApp, browse the menu and plan celebrations.',
+      'Visit Perii Chillies – Ashiyana inside Food Park Ashiyana, opposite NABARD, Lucknow. Book a table online, browse the menu and plan celebrations.',
     path: '/',
     useTitleTemplate: false,
   });

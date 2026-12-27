@@ -233,6 +233,10 @@ dialog.cafe-drawer::backdrop {
   }
 }
 
+.cafe-illustration {
+  color: var(--color-chilli, #a33120);
+  background: repeating-linear-gradient(135deg, #f8e5c9 0 22px, #fff1d9 22px 44px);
+}
 .cafe-placeholder {
   background: url('/brand/perii-chillies-logo.svg') center / auto 58% no-repeat,
     radial-gradient(ellipse at 50% 44%, #fffcf7 0%, #f5debd 100%);

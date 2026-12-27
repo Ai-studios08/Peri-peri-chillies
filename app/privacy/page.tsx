@@ -82,7 +82,7 @@ export default async function PrivacyPolicyPage() {
               <a href={`tel:${settings.phoneE164}`} className="font-semibold text-chilli underline">
                 {settings.phoneDisplay}
               </a>
-              . Owner confirmation of the final retention schedule is required prior to public launch.
+              .
             </p>
           </section>
         </div>

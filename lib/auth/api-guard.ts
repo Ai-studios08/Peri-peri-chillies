@@ -24,7 +24,33 @@ export async function readJsonBody(
   req: NextRequest,
 ): Promise<{ ok: true; data: Record<string, unknown> } | { ok: false; response: NextResponse }> {
   try {
-    const parsed: unknown = await req.json();
+    // Multipart images have a separate upload limit. Bound JSON before decoding it.
+    const maxBytes = 1024 * 1024;
+    const tooLarge = () => ({
+      ok: false as const,
+      response: NextResponse.json({ error: 'JSON request exceeds 1 MB.' }, { status: 413 }),
+    });
+    if (Number(req.headers.get('content-length')) > maxBytes) return tooLarge();
+    const reader = req.body?.getReader();
+    if (!reader) throw new Error('Missing body');
+    const decoder = new TextDecoder('utf-8', { fatal: true });
+    let bytes = 0;
+    let text = '';
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        bytes += value.byteLength;
+        if (bytes > maxBytes) {
+          await reader.cancel();
+          return tooLarge();
+        }
+        text += decoder.decode(value, { stream: true });
+      }
+    } finally {
+      reader.releaseLock();
+    }
+    const parsed: unknown = JSON.parse(text + decoder.decode());
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
       return {
         ok: false,

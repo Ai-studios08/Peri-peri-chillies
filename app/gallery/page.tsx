@@ -12,7 +12,7 @@ export const dynamic = 'force-dynamic';
 export const metadata: Metadata = buildPageMetadata({
   title: 'Gallery',
   description:
-    'Explore approved food, drinks, and social photos from Perii Chillies – Ashiyana, Lucknow.',
+    'Explore food, drinks, and social photos from Perii Chillies – Ashiyana, Lucknow.',
   path: '/gallery',
 });
 
@@ -29,7 +29,7 @@ export default async function GalleryPage() {
           A taste of the vibe.
         </h1>
         <p className="mt-3 text-base leading-relaxed text-muted sm:text-lg">
-          A closer look at the café, the food and the people around the table.
+          {galleryPhotos.length > 0 ? 'A closer look at the café, the food and the people around the table.' : 'Follow along from Ashiyana, Lucknow.'}
         </p>
       </header>
 
@@ -37,7 +37,7 @@ export default async function GalleryPage() {
         <div className="rounded-2xl border border-border bg-warm-white px-4 py-10 text-center sm:p-12">
           <Images className="mx-auto h-9 w-9 text-coffee" aria-hidden="true" />
           <h2 className="font-display mt-3 text-xl font-bold text-charcoal">
-            Gallery photos are being updated
+            Perii Chillies on Instagram
           </h2>
           <p className="mx-auto mt-2 max-w-md text-sm text-muted">
             Find our latest dishes and café snapshots on Instagram.
