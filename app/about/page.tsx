@@ -21,9 +21,9 @@ export const metadata: Metadata = buildPageMetadata({
   path: '/about',
 });
 
-export default function AboutPage() {
-  const settings = getCafeSettings();
-  const content = getSiteContent();
+export default async function AboutPage() {
+  const settings = await getCafeSettings();
+  const content = await getSiteContent();
 
   return (
     <div className="site-shell page-space space-y-[var(--layout-gap)]">

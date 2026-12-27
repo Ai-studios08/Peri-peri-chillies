@@ -25,8 +25,8 @@ export default async function AdminMenuPage() {
       </header>
 
       <MenuManager
-        initialItems={listAllMenuItems()}
-        mediaAssets={listMediaAssets()}
+        initialItems={await listAllMenuItems()}
+        mediaAssets={await listMediaAssets()}
       />
     </div>
   );

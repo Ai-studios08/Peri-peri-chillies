@@ -1,4 +1,4 @@
-import { loadLocalEnv, openDatabase, runMigrations } from '../db/migrate.mjs';
+import { loadLocalEnv } from '../db/migrate.mjs';
 
 /**
  * CLI outbox worker — processes pending notification_outbox rows using the
@@ -7,13 +7,6 @@ import { loadLocalEnv, openDatabase, runMigrations } from '../db/migrate.mjs';
  */
 async function main() {
   loadLocalEnv();
-  const { db } = openDatabase();
-  try {
-    runMigrations(db);
-  } finally {
-    db.close();
-  }
-
   const tipNotice =
     'Set OUTBOX_WORKER_URL (e.g. http://localhost:3134/api/admin/notifications) and OUTBOX_WORKER_SECRET (16+ chars) to trigger outbox processing from cron/systemd, or click "Process Queue" in /admin/notifications.';
   const url = process.env.OUTBOX_WORKER_URL;

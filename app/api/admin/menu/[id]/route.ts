@@ -17,24 +17,24 @@ export async function PATCH(
   const guardError = guardMutationRequest(req);
   if (guardError) return guardError;
 
-  const auth = requireApiPermission(req, 'menu:manage');
+  const auth = await requireApiPermission(req, 'menu:manage');
   if (!auth.ok) return auth.response;
 
   const bodyResult = await readJsonBody(req);
   if (!bodyResult.ok) return bodyResult.response;
 
-  const parsed = validateMenuItemInput(bodyResult.data);
+  const parsed = await validateMenuItemInput(bodyResult.data);
   if (!parsed.ok) {
     return NextResponse.json({ error: parsed.error }, { status: 400 });
   }
 
   const { id } = await context.params;
-  const updated = updateMenuItem(id, parsed.data);
+  const updated = await updateMenuItem(id, parsed.data);
   if (!updated) {
     return NextResponse.json({ error: 'Menu item not found.' }, { status: 404 });
   }
 
-  recordAuditEvent({
+  await recordAuditEvent({
     actorUserId: auth.session.user.id,
     actorEmail: auth.session.user.email,
     action: 'admin.menu.update',
@@ -54,17 +54,17 @@ export async function DELETE(
     return NextResponse.json({ error: 'Cross-origin request denied.' }, { status: 403 });
   }
 
-  const auth = requireApiPermission(req, 'menu:manage');
+  const auth = await requireApiPermission(req, 'menu:manage');
   if (!auth.ok) return auth.response;
 
   const { id } = await context.params;
-  const existing = getMenuItemById(id);
+  const existing = await getMenuItemById(id);
   if (!existing) {
     return NextResponse.json({ error: 'Menu item not found.' }, { status: 404 });
   }
 
-  deleteMenuItem(id);
-  recordAuditEvent({
+  await deleteMenuItem(id);
+  await recordAuditEvent({
     actorUserId: auth.session.user.id,
     actorEmail: auth.session.user.email,
     action: 'admin.menu.delete',

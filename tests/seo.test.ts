@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   PRIVATE_DISALLOW_PATHS,
   PUBLIC_ROUTES,
@@ -9,6 +9,8 @@ import {
 } from '@/lib/seo';
 
 describe('SEO configuration and metadata helpers', () => {
+  afterEach(() => { vi.unstubAllEnvs(); });
+
   it('rejects null, localhost, and placeholder domains as production origins', () => {
     expect(getValidatedSiteOrigin(null)).toBeNull();
     expect(getValidatedSiteOrigin('')).toBeNull();
@@ -44,6 +46,7 @@ describe('SEO configuration and metadata helpers', () => {
   });
 
   it('generates route-specific metadata without leaking localhost canonicals', () => {
+    vi.stubEnv('NEXT_PUBLIC_SITE_URL', 'http://localhost:3000');
     const meta = buildPageMetadata({
       title: 'Food & Drinks Menu',
       description: 'Explore our dine-in menu.',
@@ -53,6 +56,12 @@ describe('SEO configuration and metadata helpers', () => {
     expect(meta.alternates).toBeUndefined();
     expect(meta.openGraph?.title).toContain('Food & Drinks Menu');
     expect(meta.openGraph?.description).toBe('Explore our dine-in menu.');
+  });
+
+  it('builds a canonical URL when a deployment origin is configured', () => {
+    vi.stubEnv('NEXT_PUBLIC_SITE_URL', 'https://cafe.amplify.app');
+    const page = buildPageMetadata({ title: 'Menu', description: 'Food', path: '/menu' });
+    expect(page.alternates?.canonical).toBe('/menu');
   });
 
   it('escapes < in JSON-LD, keeps 9 public routes, and disallows private paths', () => {

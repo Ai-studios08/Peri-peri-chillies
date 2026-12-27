@@ -14,7 +14,7 @@ export async function POST(req: NextRequest) {
   if (guardError) return guardError;
 
   const ip = getClientIp(req);
-  const rl = checkRateLimit({
+  const rl = await checkRateLimit({
     key: `reset:${ip}`,
     limit: 12,
     windowMs: 15 * 60 * 1000,
@@ -38,7 +38,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: pwError }, { status: 400 });
   }
 
-  const result = consumePasswordResetToken(token, password);
+  const result = await consumePasswordResetToken(token, password);
   if (!result.ok) {
     return NextResponse.json(
       { error: 'This reset link is invalid or has expired. Please request a new one.' },
@@ -46,7 +46,7 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  recordAuditEvent({
+  await recordAuditEvent({
     actorUserId: result.userId,
     actorEmail: result.email,
     action: 'auth.password_reset.completed',

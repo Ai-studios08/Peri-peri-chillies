@@ -5,10 +5,10 @@ import { recordAuditEvent } from '@/lib/audit';
 import { ingestMediaUpload, listMediaAssets } from '@/lib/media/storage';
 
 export async function GET(req: NextRequest) {
-  const auth = requireApiPermission(req, 'media:manage');
+  const auth = await requireApiPermission(req, 'media:manage');
   if (!auth.ok) return auth.response;
 
-  return NextResponse.json({ items: listMediaAssets() });
+  return NextResponse.json({ items: await listMediaAssets() });
 }
 
 export async function POST(req: NextRequest) {
@@ -16,7 +16,7 @@ export async function POST(req: NextRequest) {
   const guardError = guardMutationRequest(req, { requireJson: false });
   if (guardError) return guardError;
 
-  const auth = requireApiPermission(req, 'media:manage');
+  const auth = await requireApiPermission(req, 'media:manage');
   if (!auth.ok) return auth.response;
 
   try {
@@ -52,7 +52,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: result.error }, { status: 400 });
     }
 
-    recordAuditEvent({
+    await recordAuditEvent({
       actorUserId: auth.session.user.id,
       actorEmail: auth.session.user.email,
       action: 'admin.media.upload',

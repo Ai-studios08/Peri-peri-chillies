@@ -20,7 +20,7 @@ export default async function AccountPage({ searchParams }: { searchParams: Prom
     redirect('/login?next=/account');
   }
 
-  const reservations = listReservationsForUser(session.user.id, page);
+  const reservations = await listReservationsForUser(session.user.id, page);
 
   return (
     <>

@@ -12,19 +12,19 @@ export async function GET(
   context: { params: Promise<{ id: string }> },
 ) {
   const { id } = await context.params;
-  const session = getSessionFromRequest(req);
-  const guestCap = getGuestAccessFromRequest(req);
+  const session = await getSessionFromRequest(req);
+  const guestCap = await getGuestAccessFromRequest(req);
 
   if (session) {
     const isStaff = session.user.role === 'staff' || session.user.role === 'admin';
     if (isStaff) {
-      const staffRecord = getReservationByIdForStaff(id);
+      const staffRecord = await getReservationByIdForStaff(id);
       if (!staffRecord) {
         return NextResponse.json({ error: 'Reservation not found.' }, { status: 404 });
       }
       return NextResponse.json({ reservation: staffRecord });
     }
-    const record = getReservationByIdForCustomer(id);
+    const record = await getReservationByIdForCustomer(id);
     if (!record || !canAccessReservation(session.user, record.userId)) {
       return NextResponse.json({ error: 'Reservation not found.' }, { status: 404 });
     }
@@ -32,7 +32,7 @@ export async function GET(
   }
 
   if (guestCap && guestCap.reservationId === id) {
-    const record = getReservationByIdForCustomer(id);
+    const record = await getReservationByIdForCustomer(id);
     if (!record) {
       return NextResponse.json({ error: 'Reservation not found.' }, { status: 404 });
     }

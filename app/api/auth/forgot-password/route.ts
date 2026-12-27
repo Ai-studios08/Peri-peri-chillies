@@ -39,7 +39,7 @@ export async function POST(req: NextRequest) {
   if (guardError) return guardError;
 
   const ip = getClientIp(req);
-  const rl = checkRateLimit({
+  const rl = await checkRateLimit({
     key: `forgot:${ip}`,
     limit: 10,
     windowMs: 15 * 60 * 1000,
@@ -62,7 +62,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ message: GENERIC_MESSAGE }, { status: 200 });
   }
 
-  const issued = createPasswordResetToken(email);
+  const issued = await createPasswordResetToken(email);
   if (issued) {
     const baseOrigin = resolveSafeResetBaseOrigin(req);
     const resetUrl = `${baseOrigin}/reset-password#token=${encodeURIComponent(issued.token)}`;
@@ -74,7 +74,7 @@ export async function POST(req: NextRequest) {
       createdAt: new Date().toISOString(),
     });
 
-    recordAuditEvent({
+    await recordAuditEvent({
       actorUserId: issued.userId,
       actorEmail: issued.email,
       action: 'auth.password_reset.requested',

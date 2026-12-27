@@ -16,8 +16,8 @@ export const metadata: Metadata = buildPageMetadata({
   path: '/gallery',
 });
 
-export default function GalleryPage() {
-  const galleryPhotos = listPublicGalleryPhotos();
+export default async function GalleryPage() {
+  const galleryPhotos = await listPublicGalleryPhotos();
 
   return (
     <div className="site-shell page-space space-y-[var(--layout-gap)]">

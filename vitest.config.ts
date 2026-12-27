@@ -6,6 +6,8 @@ export default defineConfig({
   oxc: { jsx: { runtime: 'automatic' } },
   test: {
     environment: 'node',
+    // Never pick up production storage credentials in a normal test run.
+    env: { DATABASE_URL: '', AMPLIFY_BACKEND_BRANCH_ARN: '', AMPLIFY_DATABASE_HOST: '', BUCKET_NAME: '' },
     include: ['tests/**/*.test.ts'],
   },
   resolve: {

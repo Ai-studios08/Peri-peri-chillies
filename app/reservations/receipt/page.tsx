@@ -18,9 +18,9 @@ export const metadata: Metadata = {
 };
 
 export default async function GuestReceiptPage() {
-  const settings = getCafeSettings();
+  const settings = await getCafeSettings();
   const cap = await getGuestAccessFromCookies();
-  const reservation = cap ? getReservationByIdForCustomer(cap.reservationId) : null;
+  const reservation = cap ? await getReservationByIdForCustomer(cap.reservationId) : null;
 
   let message = '';
   let whatsappUrl: string | null = null;

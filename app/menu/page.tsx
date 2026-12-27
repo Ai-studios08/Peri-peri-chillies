@@ -15,9 +15,9 @@ export const metadata: Metadata = buildPageMetadata({
   path: '/menu',
 });
 
-export default function MenuPage() {
-  const settings = getCafeSettings();
-  const items = listPublicMenuItems();
+export default async function MenuPage() {
+  const settings = await getCafeSettings();
+  const items = await listPublicMenuItems();
 
   return (
     <div className="site-shell page-space space-y-[var(--layout-gap)]">

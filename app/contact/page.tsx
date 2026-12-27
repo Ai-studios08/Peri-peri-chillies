@@ -37,11 +37,11 @@ const weeklyHours = [
   'Sunday',
 ];
 
-export default function ContactPage() {
-  const settings = getCafeSettings();
-  const today = resolveEffectiveScheduleForDate(getTodayKolkataDateString());
-  const weekly = listServiceHours();
-  const contactFaqs = listFaqs(true);
+export default async function ContactPage() {
+  const settings = await getCafeSettings();
+  const today = await resolveEffectiveScheduleForDate(getTodayKolkataDateString());
+  const weekly = await listServiceHours();
+  const contactFaqs = await listFaqs(true);
   const whatsappUrl = buildGeneralWhatsAppEnquiryUrl({
     whatsappNumber: settings.whatsappNumber,
     whatsappConfirmed: settings.whatsappConfirmed,

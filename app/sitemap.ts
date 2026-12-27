@@ -8,9 +8,9 @@ import {
 
 export const dynamic = 'force-dynamic';
 
-export default function sitemap(): MetadataRoute.Sitemap {
+export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const origin = getValidatedSiteOrigin();
-  const settings = getCafeSettings();
+  const settings = await getCafeSettings();
   if (!isIndexableSite({ publicLaunchApproved: settings.publicLaunchApproved }) || !origin) {
     return [];
   }

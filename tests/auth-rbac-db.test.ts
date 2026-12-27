@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { closeDbForTests, getDb } from '@/lib/db';
+import { closeDbForTests, getSqliteDb as getDb } from '@/lib/db';
 import { openDatabase, runMigrations } from '../db/migrate.mjs';
 import { bootstrapDatabase } from '../db/seed.mjs';
 import { hashPassword, verifyPassword } from '@/lib/auth/crypto';
@@ -177,8 +177,8 @@ describe('Auth crypto, redirects, permissions, and session lifecycle', () => {
     expect(hasPermission('admin', 'audit:read')).toBe(true);
   });
 
-  it('handles duplicate registration, expiry, logout, password reset, and immediate revocation', () => {
-    const reg = registerCustomerAccount({
+  it('handles duplicate registration, expiry, logout, password reset, and immediate revocation', async () => {
+    const reg = await registerCustomerAccount({
       name: 'Riya Test',
       email: 'riya@example.test',
       phoneE164: '+919876543210',
@@ -188,7 +188,7 @@ describe('Auth crypto, redirects, permissions, and session lifecycle', () => {
     if (!reg.ok) return;
     expect(reg.user.role).toBe('customer');
 
-    const dup = registerCustomerAccount({
+    const dup = await registerCustomerAccount({
       name: 'Duplicate',
       email: 'RIYA@example.test',
       phoneE164: null,
@@ -196,35 +196,35 @@ describe('Auth crypto, redirects, permissions, and session lifecycle', () => {
     });
     expect(dup.ok).toBe(false);
 
-    const created = createSessionRecord(reg.user.id, reg.sessionVersion, 1000);
-    expect(resolveSessionByToken(created.token, 2000)?.user.email).toBe('riya@example.test');
+    const created = await createSessionRecord(reg.user.id, reg.sessionVersion, 1000);
+    expect((await resolveSessionByToken(created.token, 2000))?.user.email).toBe('riya@example.test');
     // Expired session resolves null and self-cleans
-    expect(resolveSessionByToken(created.token, Date.parse(created.expiresAt) + 1)).toBeNull();
+    expect(await resolveSessionByToken(created.token, Date.parse(created.expiresAt) + 1)).toBeNull();
 
     // Logout revokes token
-    const sess2 = createSessionRecord(reg.user.id, reg.sessionVersion);
-    expect(revokeSessionByToken(sess2.token)).toBe(true);
-    expect(resolveSessionByToken(sess2.token)).toBeNull();
+    const sess2 = await createSessionRecord(reg.user.id, reg.sessionVersion);
+    expect(await revokeSessionByToken(sess2.token)).toBe(true);
+    expect(await resolveSessionByToken(sess2.token)).toBeNull();
 
     // Password reset revokes all active sessions and prevents reuse
-    const sess3 = createSessionRecord(reg.user.id, reg.sessionVersion);
-    const resetIssued = createPasswordResetToken('riya@example.test');
+    const sess3 = await createSessionRecord(reg.user.id, reg.sessionVersion);
+    const resetIssued = await createPasswordResetToken('riya@example.test');
     expect(resetIssued).not.toBeNull();
-    const consumed = consumePasswordResetToken(resetIssued!.token, 'BrandNewPass!9');
+    const consumed = await consumePasswordResetToken(resetIssued!.token, 'BrandNewPass!9');
     expect(consumed.ok).toBe(true);
-    expect(resolveSessionByToken(sess3.token)).toBeNull();
-    expect(consumePasswordResetToken(resetIssued!.token, 'ReuseAttempt!9').ok).toBe(false);
+    expect(await resolveSessionByToken(sess3.token)).toBeNull();
+    expect((await consumePasswordResetToken(resetIssued!.token, 'ReuseAttempt!9')).ok).toBe(false);
 
-    const updatedAuth = findAuthUserByEmail('riya@example.test');
+    const updatedAuth = await findAuthUserByEmail('riya@example.test');
     expect(updatedAuth && verifyPassword('BrandNewPass!9', updatedAuth.passwordHash)).toBe(true);
 
     // Change password verifies current password and increments session_version
-    expect(changeOwnPassword(reg.user.id, 'WrongOldPass', 'AnotherPass!5').ok).toBe(false);
-    const changed = changeOwnPassword(reg.user.id, 'BrandNewPass!9', 'AnotherPass!5');
+    expect((await changeOwnPassword(reg.user.id, 'WrongOldPass', 'AnotherPass!5')).ok).toBe(false);
+    const changed = await changeOwnPassword(reg.user.id, 'BrandNewPass!9', 'AnotherPass!5');
     expect(changed.ok).toBe(true);
   });
 
-  it('prevents last-admin lockout and immediately revokes sessions on role change or disable', () => {
+  it('prevents last-admin lockout and immediately revokes sessions on role change or disable', async () => {
     const db = getDb();
     const now = new Date().toISOString();
     db.prepare(`
@@ -236,37 +236,37 @@ describe('Auth crypto, redirects, permissions, and session lifecycle', () => {
       VALUES ('admin-2', 'admin2@example.test', 'Admin Two', NULL, ?, 'admin', 1, 1, ?, ?)
     `).run(hashPassword('AdminPass!456'), now, now);
 
-    const selfLock = adminUpdateUserAccess('admin-1', 'admin-1', { role: 'customer' });
+    const selfLock = await adminUpdateUserAccess('admin-1', 'admin-1', { role: 'customer' });
     expect(selfLock).toEqual({ ok: false, code: 'self_lockout' });
 
-    const admin2Session = createSessionRecord('admin-2', 1);
-    const demoted = adminUpdateUserAccess('admin-2', 'admin-1', { role: 'customer' });
+    const admin2Session = await createSessionRecord('admin-2', 1);
+    const demoted = await adminUpdateUserAccess('admin-2', 'admin-1', { role: 'customer' });
     expect(demoted.ok).toBe(true);
     if (demoted.ok) expect(demoted.revokedSessions).toBe(true);
-    expect(resolveSessionByToken(admin2Session.token)).toBeNull();
+    expect(await resolveSessionByToken(admin2Session.token)).toBeNull();
   });
 
-  it('enforces SQLite rate limits accurately', () => {
-    const a = checkRateLimit({ key: 'rl-test', limit: 2, windowMs: 60_000, nowMs: 1000 });
-    const b = checkRateLimit({ key: 'rl-test', limit: 2, windowMs: 60_000, nowMs: 1500 });
-    const c = checkRateLimit({ key: 'rl-test', limit: 2, windowMs: 60_000, nowMs: 2000 });
+  it('enforces SQLite rate limits accurately', async () => {
+    const a = await checkRateLimit({ key: 'rl-test', limit: 2, windowMs: 60_000, nowMs: 1000 });
+    const b = await checkRateLimit({ key: 'rl-test', limit: 2, windowMs: 60_000, nowMs: 1500 });
+    const c = await checkRateLimit({ key: 'rl-test', limit: 2, windowMs: 60_000, nowMs: 2000 });
     expect(a.allowed).toBe(true);
     expect(b.allowed).toBe(true);
     expect(c.allowed).toBe(false);
-    const d = checkRateLimit({ key: 'rl-test', limit: 2, windowMs: 60_000, nowMs: 62_000 });
+    const d = await checkRateLimit({ key: 'rl-test', limit: 2, windowMs: 60_000, nowMs: 62_000 });
     expect(d.allowed).toBe(true);
   });
 });
 
 describe('Reservation ownership and admin CRUD persistence', () => {
-  it('isolates customer reservations strictly and blocks cross-customer cancel', () => {
-    const custA = registerCustomerAccount({
+  it('isolates customer reservations strictly and blocks cross-customer cancel', async () => {
+    const custA = await registerCustomerAccount({
       name: 'Alice',
       email: 'alice@example.test',
       phoneE164: '+919876543211',
       password: 'Password!11',
     });
-    const custB = registerCustomerAccount({
+    const custB = await registerCustomerAccount({
       name: 'Bob',
       email: 'bob@example.test',
       phoneE164: '+919876543212',
@@ -274,7 +274,7 @@ describe('Reservation ownership and admin CRUD persistence', () => {
     });
     if (!custA.ok || !custB.ok) throw new Error('Seed customers failed');
 
-    const resA = createReservationRecord({
+    const resA = await createReservationRecord({
       userId: custA.user.id,
       kind: 'reservation',
       name: 'Alice',
@@ -286,7 +286,7 @@ describe('Reservation ownership and admin CRUD persistence', () => {
       occasion: 'Coffee Date',
       seating: 'No Preference',
     });
-    createReservationRecord({
+    await createReservationRecord({
       userId: null,
       kind: 'celebration',
       name: 'Guest Group',
@@ -299,29 +299,29 @@ describe('Reservation ownership and admin CRUD persistence', () => {
       seating: 'No Preference',
     });
 
-    expect(listReservationsForUser(custA.user.id)).toHaveLength(1);
-    expect(listReservationsForUser(custB.user.id)).toHaveLength(0);
+    expect(await listReservationsForUser(custA.user.id)).toHaveLength(1);
+    expect(await listReservationsForUser(custB.user.id)).toHaveLength(0);
     expect(canAccessReservation({ id: custB.user.id, role: 'customer' }, resA.userId)).toBe(false);
     expect(canAccessReservation({ id: 'any-admin', role: 'admin' }, resA.userId)).toBe(true);
 
-    const deniedCancel = cancelReservationForUser(resA.id, custB.user.id);
+    const deniedCancel = await cancelReservationForUser(resA.id, custB.user.id);
     expect(deniedCancel).toEqual({ ok: false, reason: 'not_found' });
 
-    const allowedCancel = cancelReservationForUser(resA.id, custA.user.id);
+    const allowedCancel = await cancelReservationForUser(resA.id, custA.user.id);
     expect(allowedCancel.ok).toBe(true);
 
     // Cancelled bookings cannot be revived to confirmed by staff
-    expect(() =>
-      transitionReservationStatus({
+    await expect(async () =>
+      await transitionReservationStatus({
         reservationId: resA.id,
         targetStatus: 'confirmed',
         actorUserId: null,
         actorRole: 'admin',
       }),
-    ).toThrow(/Cannot move a cancelled/);
+    ).rejects.toThrow(/Cannot move a cancelled/);
 
     // Note update on cancelled booking works without changing status
-    const noteUpdated = transitionReservationStatus({
+    const noteUpdated = await transitionReservationStatus({
       reservationId: resA.id,
       targetStatus: 'cancelled',
       adminNote: 'Cancelled per guest request',
@@ -331,12 +331,12 @@ describe('Reservation ownership and admin CRUD persistence', () => {
     });
     expect(noteUpdated.adminNote).toBe('Cancelled per guest request');
     expect(noteUpdated.internalNote).toBe('Operator logged reason');
-    expect(listAllReservations()).toHaveLength(2);
+    expect(await listAllReservations()).toHaveLength(2);
   });
 
-  it('persists menu, gallery, FAQ, settings, and audit log operations with validation', () => {
+  it('persists menu, gallery, FAQ, settings, and audit log operations with validation', async () => {
     expect(
-      validateMenuItemInput({
+      (await validateMenuItemInput({
         name: 'Bad Img',
         category: 'Coffee',
         description: 'Attempting external unsafe image URL',
@@ -344,10 +344,10 @@ describe('Reservation ownership and admin CRUD persistence', () => {
         diet: 'veg',
         image: 'https://evil.example/tracker.png',
         alt: 'Unsafe image',
-      }).ok,
+      })).ok,
     ).toBe(false);
 
-    const createdMenu = createMenuItem({
+    const createdMenu = await createMenuItem({
       name: 'Masala Cold Brew',
       category: 'Cold Beverages',
       description: 'Slow-steeped coffee spiced with warm cinnamon and ice.',
@@ -360,12 +360,12 @@ describe('Reservation ownership and admin CRUD persistence', () => {
       isAvailable: true,
       sortOrder: 100,
     });
-    expect(listPublicMenuItems().some((i) => i.id === createdMenu.id)).toBe(true);
+    expect((await listPublicMenuItems()).some((i) => i.id === createdMenu.id)).toBe(true);
 
-    updateMenuItem(createdMenu.id, { ...createdMenu, priceINR: 175 });
-    expect(deleteMenuItem(createdMenu.id)).toBe(true);
+    await updateMenuItem(createdMenu.id, { ...createdMenu, priceINR: 175 });
+    expect(await deleteMenuItem(createdMenu.id)).toBe(true);
 
-    const photo = createGalleryPhoto({
+    const photo = await createGalleryPhoto({
       src: '/api/media/asset-menu-pasta',
       assetId: 'asset-menu-pasta',
       alt: 'Illustrative pasta plate',
@@ -378,43 +378,43 @@ describe('Reservation ownership and admin CRUD persistence', () => {
       featuredOnHome: false,
       sortOrder: 100,
     });
-    expect(listAllGalleryPhotos().some((p) => p.id === photo.id)).toBe(true);
-    expect(listPublicGalleryPhotos()).toHaveLength(0);
+    expect((await listAllGalleryPhotos()).some((p) => p.id === photo.id)).toBe(true);
+    expect(await listPublicGalleryPhotos()).toHaveLength(0);
     getDb().exec("UPDATE media_assets SET approval_status='approved' WHERE id='asset-menu-pasta'");
-    expect(listPublicGalleryPhotos()[0]).toMatchObject({ width: 1200, height: 896 });
+    expect((await listPublicGalleryPhotos())[0]).toMatchObject({ width: 1200, height: 896 });
     getDb().exec("UPDATE media_assets SET approval_status='draft' WHERE id='asset-menu-pasta'");
-    expect(listPublicGalleryPhotos()).toHaveLength(0);
-    expect(deleteGalleryPhoto(photo.id)).toBe(true);
+    expect(await listPublicGalleryPhotos()).toHaveLength(0);
+    expect(await deleteGalleryPhoto(photo.id)).toBe(true);
 
-    const faq = createFaq({
+    const faq = await createFaq({
       question: 'Do you accept walk-ins?',
       answer: 'Yes, walk-ins are welcome daily.',
       sortOrder: 90,
       isPublished: true,
     });
-    expect(listFaqs(true).some((f) => f.id === faq.id)).toBe(true);
-    expect(deleteFaq(faq.id)).toBe(true);
+    expect((await listFaqs(true)).some((f) => f.id === faq.id)).toBe(true);
+    expect(await deleteFaq(faq.id)).toBe(true);
 
-    const currentSettings = getCafeSettings();
+    const currentSettings = await getCafeSettings();
     const invalidSettings = validateCafeSettingsInput({
       ...currentSettings,
       lastArrival: '23:30',
     });
     expect(invalidSettings.ok).toBe(false);
 
-    const updatedSettings = updateCafeSettings({
+    const updatedSettings = await updateCafeSettings({
       ...currentSettings,
       hoursDisplay: 'Daily, 10:00 AM – 11:00 PM',
     });
     expect(updatedSettings.hoursDisplay).toBe('Daily, 10:00 AM – 11:00 PM');
 
-    recordAuditEvent({
+    await recordAuditEvent({
       actorUserId: null,
       actorEmail: 'admin@example.test',
       action: 'test.event',
       entityType: 'menu_item',
       summary: 'Verified audit persistence',
     });
-    expect(listAuditLogs(5).some((e) => e.action === 'test.event')).toBe(true);
+    expect((await listAuditLogs(5)).some((e) => e.action === 'test.event')).toBe(true);
   });
 });

@@ -16,7 +16,7 @@ export async function PATCH(
   const guardError = guardMutationRequest(req);
   if (guardError) return guardError;
 
-  const auth = requireApiPermission(req, 'media:manage');
+  const auth = await requireApiPermission(req, 'media:manage');
   if (!auth.ok) return auth.response;
 
   const bodyResult = await readJsonBody(req);
@@ -29,15 +29,15 @@ export async function PATCH(
     if (!['hero', 'about', 'celebrations', 'auth'].includes(surface)) {
       return NextResponse.json({ error: 'Choose an editorial placement.' }, { status: 400 });
     }
-    const ok = runInTransaction(db => {
-      if (!db.prepare("SELECT id FROM media_assets WHERE id=? AND approval_status='approved'").get(id)) return false;
-      db.prepare('DELETE FROM media_placements WHERE surface=? AND entity_id IS NULL').run(surface);
-      db.prepare('INSERT INTO media_placements (id, asset_id, surface, created_at) VALUES (?, ?, ?, ?)')
+    const ok = await runInTransaction(async db => {
+      if (!await db.prepare("SELECT id FROM media_assets WHERE id=? AND approval_status='approved'").get(id)) return false;
+      await db.prepare('DELETE FROM media_placements WHERE surface=? AND entity_id IS NULL').run(surface);
+      await db.prepare('INSERT INTO media_placements (id, asset_id, surface, created_at) VALUES (?, ?, ?, ?)')
         .run(crypto.randomUUID(), id, surface, new Date().toISOString());
       return true;
     });
     if (!ok) return NextResponse.json({ error: 'Approve this asset before placing it.' }, { status: 409 });
-    recordAuditEvent({ actorUserId: auth.session.user.id, actorEmail: auth.session.user.email,
+    await recordAuditEvent({ actorUserId: auth.session.user.id, actorEmail: auth.session.user.email,
       action: 'admin.media.place', entityType: 'media_asset', entityId: id, summary: 'Updated ' + surface });
     return NextResponse.json({ ok });
   }
@@ -48,7 +48,7 @@ export async function PATCH(
       ? (body.approvalStatus as MediaApprovalStatus)
       : undefined;
 
-  const updated = updateMediaAssetApproval(id, {
+  const updated = await updateMediaAssetApproval(id, {
     altText: typeof body.altText === 'string' ? body.altText : undefined,
     sourceCredit: typeof body.sourceCredit === 'string' ? body.sourceCredit : undefined,
     rightsNote: typeof body.rightsNote === 'string' ? body.rightsNote : undefined,
@@ -60,7 +60,7 @@ export async function PATCH(
     return NextResponse.json({ error: 'Media asset not found.' }, { status: 404 });
   }
 
-  recordAuditEvent({
+  await recordAuditEvent({
     actorUserId: auth.session.user.id,
     actorEmail: auth.session.user.email,
     action: 'admin.media.update',
@@ -79,11 +79,11 @@ export async function DELETE(
   const guardError = guardMutationRequest(req, { requireJson: false });
   if (guardError) return guardError;
 
-  const auth = requireApiPermission(req, 'media:manage');
+  const auth = await requireApiPermission(req, 'media:manage');
   if (!auth.ok) return auth.response;
 
   const { id } = await context.params;
-  const res = deleteMediaAsset(id);
+  const res = await deleteMediaAsset(id);
   if (!res.ok) {
     if (res.code === 'in_use') {
       return NextResponse.json(
@@ -94,7 +94,7 @@ export async function DELETE(
     return NextResponse.json({ error: 'Media asset not found.' }, { status: 404 });
   }
 
-  recordAuditEvent({
+  await recordAuditEvent({
     actorUserId: auth.session.user.id,
     actorEmail: auth.session.user.email,
     action: 'admin.media.delete',

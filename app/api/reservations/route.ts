@@ -28,11 +28,11 @@ import {
  * Guests receive 401; customers never see other users' or anonymous guest rows.
  */
 export async function GET(req: NextRequest) {
-  const auth = requireApiPermission(req, 'reservation:read_own');
+  const auth = await requireApiPermission(req, 'reservation:read_own');
   if (!auth.ok) return auth.response;
 
   const page = Math.max(1, Math.min(100000, Math.floor(Number(req.nextUrl.searchParams.get('page'))) || 1));
-  const items = listReservationsForUser(auth.session.user.id, page);
+  const items = await listReservationsForUser(auth.session.user.id, page);
   return NextResponse.json({ items: items.slice(0, 25), page, hasMore: items.length > 25 });
 }
 
@@ -45,7 +45,7 @@ export async function POST(req: NextRequest) {
   if (guardError) return guardError;
 
   const ip = getClientIp(req);
-  const rl = checkRateLimit({
+  const rl = await checkRateLimit({
     key: `reservation-create:${ip}`,
     limit: 20,
     windowMs: 15 * 60 * 1000,
@@ -63,11 +63,11 @@ export async function POST(req: NextRequest) {
 
   const kind = body.kind === 'celebration' ? 'celebration' : 'reservation';
   const requestedChannel = body.sourceChannel === 'whatsapp' ? 'whatsapp' : 'online';
-  const session = getSessionFromRequest(req);
+  const session = await getSessionFromRequest(req);
 
-  const policy = getActiveBookingPolicy();
+  const policy = await getActiveBookingPolicy();
   const dateStr = typeof body.date === 'string' ? body.date : '';
-  const schedule = dateStr ? resolveEffectiveScheduleForDate(dateStr) : undefined;
+  const schedule = dateStr ? await resolveEffectiveScheduleForDate(dateStr) : undefined;
 
   const validation = validateReservationInput(
     {
@@ -117,7 +117,7 @@ export async function POST(req: NextRequest) {
   const idemScope = session ? `user:${session.user.id}` : 'anonymous';
 
   try {
-    const result = createReservationAtomically({
+    const result = await createReservationAtomically({
       userId: session?.user.id ?? null,
       actorRole: session ? session.user.role : 'guest',
       kind,
@@ -136,10 +136,10 @@ export async function POST(req: NextRequest) {
       idempotencyKey: !session && idemKey ? crypto.createHash('sha256').update(idemKey).digest('hex') : idemKey,
     });
 
-    const settings = getCafeSettings();
+    const settings = await getCafeSettings();
     const saved = result.reservation;
 
-    if (!session && result.replayed && !canReissueGuestAccess(saved.id)) {
+    if (!session && result.replayed && !await canReissueGuestAccess(saved.id)) {
       return NextResponse.json({ error: 'Receipt access was revoked. Please call the café.' }, { status: 403 });
     }
     const message =
@@ -171,7 +171,7 @@ export async function POST(req: NextRequest) {
     });
 
     if (!result.replayed) {
-      recordAuditEvent({
+      await recordAuditEvent({
         actorUserId: session?.user.id ?? null,
         actorEmail: session ? session.user.email : 'guest',
         action: kind === 'celebration' ? 'celebration.created' : 'reservation.created',
@@ -221,7 +221,7 @@ export async function POST(req: NextRequest) {
     );
 
     if (!session) {
-      const cap = issueGuestAccessToken(saved.id, 'manage');
+      const cap = await issueGuestAccessToken(saved.id, 'manage');
       setGuestReceiptCookie(response, cap.token, cap.expiresAt);
     }
 

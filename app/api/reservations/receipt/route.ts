@@ -20,15 +20,15 @@ import {
  * Reference + phone alone never authorize access.
  */
 export async function GET(req: NextRequest) {
-  const cap = getGuestAccessFromRequest(req);
+  const cap = await getGuestAccessFromRequest(req);
   if (!cap) {
     return NextResponse.json({ reservation: null }, { status: 200 });
   }
-  const reservation = getReservationByIdForCustomer(cap.reservationId);
+  const reservation = await getReservationByIdForCustomer(cap.reservationId);
   if (!reservation) {
     return NextResponse.json({ reservation: null }, { status: 200 });
   }
-  const settings = getCafeSettings();
+  const settings = await getCafeSettings();
   const message =
     reservation.kind === 'celebration'
       ? formatCelebrationMessage({
@@ -75,7 +75,7 @@ export async function POST(req: NextRequest) {
   if (!bodyResult.ok) return bodyResult.response;
   const rawToken = typeof bodyResult.data.token === 'string' ? bodyResult.data.token.trim() : '';
 
-  const cap = resolveGuestAccessToken(rawToken);
+  const cap = await resolveGuestAccessToken(rawToken);
   if (!cap) {
     return NextResponse.json(
       { error: 'This booking access link is invalid or expired. Please contact the cafe.' },
@@ -92,9 +92,9 @@ export async function DELETE(req: NextRequest) {
   const guardError = guardMutationRequest(req, { requireJson: false });
   if (guardError) return guardError;
 
-  const cap = getGuestAccessFromRequest(req);
+  const cap = await getGuestAccessFromRequest(req);
   if (cap) {
-    revokeGuestTokensForReservation(cap.reservationId);
+    await revokeGuestTokensForReservation(cap.reservationId);
   }
   const response = NextResponse.json({ ok: true });
   clearGuestReceiptCookie(response);

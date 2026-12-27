@@ -24,15 +24,15 @@ import {
 import { isValidDateFormat, isValidTimeFormat } from '@/lib/date-time';
 
 export async function GET(req: NextRequest) {
-  const auth = requireApiPermission(req, 'tables:manage');
+  const auth = await requireApiPermission(req, 'tables:manage');
   if (!auth.ok) return auth.response;
 
   return NextResponse.json({
-    tables: listDiningTables(),
-    combinations: listTableCombinations(),
-    serviceHours: listServiceHours(),
-    exceptions: listServiceExceptions(),
-    policy: getActiveBookingPolicy(),
+    tables: await listDiningTables(),
+    combinations: await listTableCombinations(),
+    serviceHours: await listServiceHours(),
+    exceptions: await listServiceExceptions(),
+    policy: await getActiveBookingPolicy(),
   });
 }
 
@@ -40,7 +40,7 @@ export async function POST(req: NextRequest) {
   const guardError = guardMutationRequest(req);
   if (guardError) return guardError;
 
-  const auth = requireApiPermission(req, 'tables:manage');
+  const auth = await requireApiPermission(req, 'tables:manage');
   if (!auth.ok) return auth.response;
 
   const bodyResult = await readJsonBody(req);
@@ -67,7 +67,7 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ error: 'Invalid table capacity range.' }, { status: 400 });
       }
 
-      const table = upsertDiningTable({
+      const table = await upsertDiningTable({
         id,
         code,
         label,
@@ -80,7 +80,7 @@ export async function POST(req: NextRequest) {
         sortOrder: Number.isSafeInteger(Number(body.sortOrder)) ? Number(body.sortOrder) : 100,
       });
 
-      recordAuditEvent({
+      await recordAuditEvent({
         actorUserId: auth.session.user.id,
         actorEmail: auth.session.user.email,
         action: 'staff.table.upsert',
@@ -111,7 +111,7 @@ export async function POST(req: NextRequest) {
         );
       }
 
-      const combination = upsertTableCombination({
+      const combination = await upsertTableCombination({
         id,
         code,
         label,
@@ -122,7 +122,7 @@ export async function POST(req: NextRequest) {
         memberTableIds,
         sortOrder: Number.isSafeInteger(Number(body.sortOrder)) ? Number(body.sortOrder) : 100,
       });
-      recordAuditEvent({
+      await recordAuditEvent({
         actorUserId: auth.session.user.id,
         actorEmail: auth.session.user.email,
         action: 'staff.combination.upsert',
@@ -157,8 +157,8 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ error: 'Block start/end times must use HH:mm.' }, { status: 400 });
       }
 
-      return runInTransaction(() => {
-        const affected = findAffectedConfirmedBookings({
+      return await runInTransaction(async () => {
+        const affected = await findAffectedConfirmedBookings({
           date: exceptionDate,
           tableId: kind === 'override_hours' ? undefined : tableId ?? undefined,
           startLocal: kind === 'override_hours' ? null : startLocal,
@@ -185,7 +185,7 @@ export async function POST(req: NextRequest) {
           );
         }
 
-        const exception = createServiceException({
+        const exception = await createServiceException({
           exceptionDate,
           kind: kind as ServiceExceptionKind,
           startLocal,
@@ -197,7 +197,7 @@ export async function POST(req: NextRequest) {
           reason,
           actorUserId: auth.session.user.id,
         });
-        recordAuditEvent({
+        await recordAuditEvent({
           actorUserId: auth.session.user.id,
           actorEmail: auth.session.user.email,
           action: 'staff.exception.create',

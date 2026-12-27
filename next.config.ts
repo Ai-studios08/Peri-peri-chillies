@@ -5,7 +5,7 @@ const nextConfig: NextConfig = {
   // Keep production builds within the memory budget of a small host.
   experimental: { cpus: 3 },
   outputFileTracingRoot: path.join(__dirname),
-  serverExternalPackages: ['node:sqlite', 'sharp'],
+  serverExternalPackages: ['node:sqlite', 'sharp', 'pg', '@aws-amplifygen3/db-js', '@aws-sdk/client-s3'],
   images: {
     localPatterns: [{ pathname: '/brand/**' }],
     formats: ['image/avif', 'image/webp'],

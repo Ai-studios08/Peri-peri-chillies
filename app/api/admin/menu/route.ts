@@ -9,29 +9,29 @@ import {
 } from '@/lib/repositories/content';
 
 export async function GET(req: NextRequest) {
-  const auth = requireApiPermission(req, 'menu:manage');
+  const auth = await requireApiPermission(req, 'menu:manage');
   if (!auth.ok) return auth.response;
 
-  return NextResponse.json({ items: listAllMenuItems() });
+  return NextResponse.json({ items: await listAllMenuItems() });
 }
 
 export async function POST(req: NextRequest) {
   const guardError = guardMutationRequest(req);
   if (guardError) return guardError;
 
-  const auth = requireApiPermission(req, 'menu:manage');
+  const auth = await requireApiPermission(req, 'menu:manage');
   if (!auth.ok) return auth.response;
 
   const bodyResult = await readJsonBody(req);
   if (!bodyResult.ok) return bodyResult.response;
 
-  const parsed = validateMenuItemInput(bodyResult.data);
+  const parsed = await validateMenuItemInput(bodyResult.data);
   if (!parsed.ok) {
     return NextResponse.json({ error: parsed.error }, { status: 400 });
   }
 
-  const created = createMenuItem(parsed.data);
-  recordAuditEvent({
+  const created = await createMenuItem(parsed.data);
+  await recordAuditEvent({
     actorUserId: auth.session.user.id,
     actorEmail: auth.session.user.email,
     action: 'admin.menu.create',

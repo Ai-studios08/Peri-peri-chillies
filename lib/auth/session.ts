@@ -36,11 +36,11 @@ export function shouldUseSecureCookie(): boolean {
   return process.env.NODE_ENV === 'production';
 }
 
-export function createSessionRecord(
+export async function createSessionRecord(
   userId: string,
   sessionVersion: number,
   nowMs: number = Date.now(),
-): { token: string; sessionId: string; expiresAt: string } {
+): Promise<{ token: string; sessionId: string; expiresAt: string }> {
   const db = getDb();
   const token = generateOpaqueToken(32);
   const tokenHash = sha256Hex(token);
@@ -49,9 +49,9 @@ export function createSessionRecord(
   const expiresAt = new Date(nowMs + getSessionTtlMs()).toISOString();
 
   // Prune expired sessions opportunistically
-  db.prepare('DELETE FROM sessions WHERE expires_at <= ?').run(nowIso);
+  await db.prepare('DELETE FROM sessions WHERE expires_at <= ?').run(nowIso);
 
-  db.prepare(`
+  await db.prepare(`
     INSERT INTO sessions (
       id, token_hash, user_id, session_version, expires_at, created_at, last_seen_at
     ) VALUES (?, ?, ?, ?, ?, ?, ?)
@@ -86,19 +86,19 @@ export function clearSessionCookie(response: NextResponse): void {
 }
 
 /**
- * Resolves a raw session token against SQLite. Always checks expiry, active status,
+ * Resolves a raw session token against the session store. Always checks expiry, active status,
  * and session_version against the live users row so role changes, disables, and
  * password resets revoke access immediately (0 ms delay).
  */
-export function resolveSessionByToken(
+export async function resolveSessionByToken(
   rawToken: string | undefined | null,
   nowMs: number = Date.now(),
-): ActiveSession | null {
+): Promise<ActiveSession | null> {
   if (!rawToken || rawToken.length < 20) return null;
   const db = getDb();
   const tokenHash = sha256Hex(rawToken);
 
-  const row = db
+  const row = await db
     .prepare(`
       SELECT
         s.id AS session_id,
@@ -139,7 +139,7 @@ export function resolveSessionByToken(
     row.role !== 'customer' && row.role !== 'staff' && row.role !== 'admin';
 
   if (isExpired || versionMismatch || isDisabled || invalidRole) {
-    db.prepare('DELETE FROM sessions WHERE id = ?').run(row.session_id);
+    await db.prepare('DELETE FROM sessions WHERE id = ?').run(row.session_id);
     return null;
   }
 
@@ -161,32 +161,32 @@ export function resolveSessionByToken(
 export async function getCurrentSession(): Promise<ActiveSession | null> {
   const cookieStore = await cookies();
   const token = cookieStore.get(SESSION_COOKIE_NAME)?.value;
-  return resolveSessionByToken(token);
+  return await resolveSessionByToken(token);
 }
 
-export function getSessionFromRequest(req: NextRequest): ActiveSession | null {
+export async function getSessionFromRequest(req: NextRequest): Promise<ActiveSession | null> {
   const token = req.cookies.get(SESSION_COOKIE_NAME)?.value;
-  return resolveSessionByToken(token);
+  return await resolveSessionByToken(token);
 }
 
-export function revokeSessionByToken(rawToken: string | undefined | null): boolean {
+export async function revokeSessionByToken(rawToken: string | undefined | null): Promise<boolean> {
   if (!rawToken) return false;
   const db = getDb();
   const tokenHash = sha256Hex(rawToken);
-  const result = db.prepare('DELETE FROM sessions WHERE token_hash = ?').run(tokenHash);
+  const result = await db.prepare('DELETE FROM sessions WHERE token_hash = ?').run(tokenHash);
   return Number(result.changes) > 0;
 }
 
-export function revokeAllUserSessions(userId: string): void {
+export async function revokeAllUserSessions(userId: string): Promise<void> {
   const db = getDb();
-  db.prepare('DELETE FROM sessions WHERE user_id = ?').run(userId);
+  await db.prepare('DELETE FROM sessions WHERE user_id = ?').run(userId);
 }
 
-export function requireApiPermission(
+export async function requireApiPermission(
   req: NextRequest,
   permission: PermissionAction,
-): { ok: true; session: ActiveSession } | { ok: false; response: NextResponse } {
-  const session = getSessionFromRequest(req);
+): Promise<{ ok: true; session: ActiveSession } | { ok: false; response: NextResponse }> {
+  const session = await getSessionFromRequest(req);
   if (!session) {
     return {
       ok: false,

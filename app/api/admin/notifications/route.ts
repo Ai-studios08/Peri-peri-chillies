@@ -21,12 +21,12 @@ function isAuthorizedByWorkerSecret(req: NextRequest): boolean {
 }
 
 export async function GET(req: NextRequest) {
-  const auth = requireApiPermission(req, 'notifications:manage');
+  const auth = await requireApiPermission(req, 'notifications:manage');
   if (!auth.ok) return auth.response;
 
   return NextResponse.json({
     transport: getMailTransportStatus(),
-    items: listOutboxItems(150),
+    items: await listOutboxItems(150),
   });
 }
 
@@ -38,7 +38,7 @@ export async function POST(req: NextRequest) {
   if (!workerAuth) {
     const guardError = guardMutationRequest(req);
     if (guardError) return guardError;
-    const auth = requireApiPermission(req, 'notifications:manage');
+    const auth = await requireApiPermission(req, 'notifications:manage');
     if (!auth.ok) return auth.response;
     actorUserId = auth.session.user.id;
     actorEmail = auth.session.user.email;
@@ -48,11 +48,11 @@ export async function POST(req: NextRequest) {
   const body = bodyResult.ok ? bodyResult.data : {};
 
   if (!workerAuth && body.action === 'retry' && typeof body.id === 'string') {
-    const item = retryOutboxItem(body.id);
+    const item = await retryOutboxItem(body.id);
     if (!item) {
       return NextResponse.json({ error: 'Only failed notifications can be retried.' }, { status: 404 });
     }
-    recordAuditEvent({
+    await recordAuditEvent({
       actorUserId,
       actorEmail,
       action: 'admin.notification.retry',
@@ -64,7 +64,7 @@ export async function POST(req: NextRequest) {
   }
 
   const result = await processOutboxBatch({ limit: 25 });
-  recordAuditEvent({
+  await recordAuditEvent({
     actorUserId,
     actorEmail,
     action: 'admin.notification.process',
@@ -77,6 +77,6 @@ export async function POST(req: NextRequest) {
   return NextResponse.json({
     transport: getMailTransportStatus(),
     result,
-    items: listOutboxItems(150),
+    items: await listOutboxItems(150),
   });
 }

@@ -15,9 +15,9 @@ export const metadata: Metadata = buildPageMetadata({
   path: '/reservation-terms',
 });
 
-export default function ReservationTermsPage() {
-  const settings = getCafeSettings();
-  const policy = getActiveBookingPolicy();
+export default async function ReservationTermsPage() {
+  const settings = await getCafeSettings();
+  const policy = await getActiveBookingPolicy();
 
   return (
     <div className="site-shell page-space">

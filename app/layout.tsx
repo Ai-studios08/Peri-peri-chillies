@@ -43,7 +43,7 @@ export const viewport: Viewport = {
 };
 
 export async function generateMetadata(): Promise<Metadata> {
-  const settings = getCafeSettings();
+  const settings = await getCafeSettings();
   const siteOrigin = getValidatedSiteOrigin();
   const indexable = isIndexableSite({
     publicLaunchApproved: settings.publicLaunchApproved,
@@ -73,7 +73,7 @@ export default async function RootLayout({
   children: React.ReactNode;
 }>) {
   const session = await getCurrentSession();
-  const settings = getCafeSettings();
+  const settings = await getCafeSettings();
   const initialUser = session
     ? {
         name: session.user.name,

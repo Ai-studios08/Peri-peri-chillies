@@ -26,7 +26,7 @@ export default async function AdminNotificationsPage() {
       </header>
 
       <NotificationsManager
-        initialItems={listOutboxItems(150)}
+        initialItems={await listOutboxItems(150)}
         transportMode={transport.mode}
       />
     </div>

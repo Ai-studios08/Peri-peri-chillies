@@ -18,12 +18,12 @@ export async function POST(req: NextRequest) {
   const password = typeof body.password === 'string' ? body.password : '';
 
   const ip = getClientIp(req);
-  const ipRl = checkRateLimit({
+  const ipRl = await checkRateLimit({
     key: `login-ip:${ip}`,
     limit: 25,
     windowMs: 15 * 60 * 1000,
   });
-  const emailRl = checkRateLimit({
+  const emailRl = await checkRateLimit({
     key: `login-email:${email || 'unknown'}`,
     limit: 12,
     windowMs: 15 * 60 * 1000,
@@ -48,12 +48,12 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const user = findAuthUserByEmail(email);
+  const user = await findAuthUserByEmail(email);
   const hashToCheck = user ? user.passwordHash : getDummyPasswordHash();
   const passwordOk = verifyPassword(password, hashToCheck);
 
   if (!user || !passwordOk || !user.isActive) {
-    recordAuditEvent({
+    await recordAuditEvent({
       actorUserId: user?.id ?? null,
       actorEmail: email,
       action: 'auth.login.failed',
@@ -71,8 +71,8 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const { token, expiresAt } = createSessionRecord(user.id, user.sessionVersion);
-  recordAuditEvent({
+  const { token, expiresAt } = await createSessionRecord(user.id, user.sessionVersion);
+  await recordAuditEvent({
     actorUserId: user.id,
     actorEmail: user.email,
     action: 'auth.login.success',

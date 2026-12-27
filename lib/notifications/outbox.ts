@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import type { DatabaseSync } from 'node:sqlite';
+import type { Database } from '@/lib/db';
 import { getDb } from '@/lib/db';
 import { formatDateForDisplay } from '@/lib/date-time';
 import { sendEmail, type EmailProvider } from '@/lib/notifications/mailer';
@@ -46,8 +46,8 @@ function mapOutboxRow(row: Record<string, unknown>): OutboxRecord {
  * Enqueues a reservation notification inside an active DB transaction using a
  * unique event_key so retries/replays never create duplicate emails.
  */
-export function enqueueReservationNotification(
-  db: DatabaseSync,
+export async function enqueueReservationNotification(
+  db: Database,
   input: {
     eventKey: string;
     reservationId: string;
@@ -61,7 +61,7 @@ export function enqueueReservationNotification(
     template: 'booking_received' | 'booking_confirmed' | 'booking_declined' | 'booking_cancelled' | 'booking_rescheduled';
     publicNote?: string | null;
   },
-): void {
+): Promise<void> {
   if (!input.recipientEmail) return;
   const now = new Date().toISOString();
   const formattedDate = formatDateForDisplay(input.reservationDate);
@@ -85,12 +85,13 @@ export function enqueueReservationNotification(
     'For changes or questions, please visit your account/receipt page or call Perii Chillies – Ashiyana.',
   ];
 
-  db.prepare(`
-    INSERT OR IGNORE INTO notification_outbox (
+  await db.prepare(`
+    INSERT INTO notification_outbox (
       id, event_key, reservation_id, channel, recipient, template, subject,
       payload_json, status, attempts, max_attempts, next_attempt_at,
       last_error, sent_at, created_at, updated_at
     ) VALUES (?, ?, ?, 'email', ?, ?, ?, ?, 'pending', 0, 5, ?, NULL, NULL, ?, ?)
+    ON CONFLICT(event_key) DO NOTHING
   `).run(
     crypto.randomUUID(),
     input.eventKey,
@@ -109,21 +110,21 @@ export function enqueueReservationNotification(
  * Cancels unsent confirmation/update notifications once a booking is cancelled
  * so delayed workers never send stale confirmations.
  */
-export function cancelStaleReservationNotifications(
-  db: DatabaseSync,
+export async function cancelStaleReservationNotifications(
+  db: Database,
   reservationId: string,
   excludeEventKey?: string,
-): number {
+): Promise<number> {
   const now = new Date().toISOString();
   const res = excludeEventKey
-    ? db
+    ? await db
         .prepare(`
           UPDATE notification_outbox
           SET status = 'cancelled', updated_at = ?
           WHERE reservation_id = ? AND status IN ('pending', 'failed') AND event_key != ?
         `)
         .run(now, reservationId, excludeEventKey)
-    : db
+    : await db
         .prepare(`
           UPDATE notification_outbox
           SET status = 'cancelled', updated_at = ?
@@ -133,10 +134,10 @@ export function cancelStaleReservationNotifications(
   return Number(res.changes);
 }
 
-export function listOutboxItems(limit = 100): OutboxRecord[] {
+export async function listOutboxItems(limit = 100): Promise<OutboxRecord[]> {
   const db = getDb();
   const safeLimit = Math.min(Math.max(limit, 1), 250);
-  const rows = db
+  const rows = await db
     .prepare(
       'SELECT * FROM notification_outbox ORDER BY created_at DESC LIMIT ?',
     )
@@ -144,10 +145,10 @@ export function listOutboxItems(limit = 100): OutboxRecord[] {
   return rows.map(mapOutboxRow);
 }
 
-export function retryOutboxItem(id: string): OutboxRecord | null {
+export async function retryOutboxItem(id: string): Promise<OutboxRecord | null> {
   const db = getDb();
   const now = new Date().toISOString();
-  const res = db
+  const res = await db
     .prepare(`
       UPDATE notification_outbox
       SET status = 'pending', attempts = 0, next_attempt_at = ?, last_error = NULL, updated_at = ?
@@ -155,7 +156,7 @@ export function retryOutboxItem(id: string): OutboxRecord | null {
     `)
     .run(now, now, id);
   if (Number(res.changes) === 0) return null;
-  const row = db
+  const row = await db
     .prepare('SELECT * FROM notification_outbox WHERE id = ?')
     .get(id) as Record<string, unknown> | undefined;
   return row ? mapOutboxRow(row) : null;
@@ -171,7 +172,7 @@ export async function processOutboxBatch(options?: {
   const nowDate = options?.now ?? new Date();
   const nowIso = nowDate.toISOString();
 
-  const dueRows = db
+  const dueRows = await db
     .prepare(`
       SELECT * FROM notification_outbox
       WHERE status = 'pending' AND channel = 'email' AND next_attempt_at <= ?
@@ -189,7 +190,7 @@ export async function processOutboxBatch(options?: {
     // Compare-and-swap the due timestamp before yielding to SMTP. A crashed worker
     // leaves a bounded lease. Never hold a SQLite transaction across network I/O.
     const lease = new Date(nowDate.getTime() + 5 * 60_000).toISOString();
-    const claimed = db.prepare(`
+    const claimed = await db.prepare(`
       UPDATE notification_outbox SET next_attempt_at = ?
       WHERE id = ? AND status = 'pending' AND next_attempt_at = ? AND next_attempt_at <= ?
     `).run(lease, id, String(row.next_attempt_at), nowIso);
@@ -201,11 +202,11 @@ export async function processOutboxBatch(options?: {
 
     // Guard against sending a stale confirmation if reservation was cancelled after enqueue
     if (reservationId && (template === 'booking_confirmed' || template === 'booking_received')) {
-      const rRow = db
+      const rRow = await db
         .prepare('SELECT status FROM reservations WHERE id = ?')
         .get(reservationId) as { status: string } | undefined;
       if (rRow && (rRow.status === 'cancelled' || rRow.status === 'declined')) {
-        db.prepare(
+        await db.prepare(
           "UPDATE notification_outbox SET status = 'cancelled', updated_at = ? WHERE id = ?",
         ).run(new Date().toISOString(), id);
         continue;
@@ -231,14 +232,14 @@ export async function processOutboxBatch(options?: {
 
     const updatedAt = new Date().toISOString();
     if (result.ok) {
-      db.prepare(`
+      await db.prepare(`
         UPDATE notification_outbox
         SET status = 'sent', attempts = ?, sent_at = ?, last_error = NULL, updated_at = ?
         WHERE id = ? AND status = 'pending' AND next_attempt_at = ?
       `).run(attempts, updatedAt, updatedAt, id, lease);
       sent += 1;
     } else if (attempts >= maxAttempts) {
-      db.prepare(`
+      await db.prepare(`
         UPDATE notification_outbox
         SET status = 'failed', attempts = ?, last_error = ?, updated_at = ?
         WHERE id = ? AND status = 'pending' AND next_attempt_at = ?
@@ -247,7 +248,7 @@ export async function processOutboxBatch(options?: {
     } else {
       const backoffMs = Math.min(60 * 60_000, Math.pow(2, attempts) * 30_000);
       const nextAttemptAt = new Date(nowDate.getTime() + backoffMs).toISOString();
-      db.prepare(`
+      await db.prepare(`
         UPDATE notification_outbox
         SET attempts = ?, next_attempt_at = ?, last_error = ?, updated_at = ?
         WHERE id = ? AND status = 'pending' AND next_attempt_at = ?

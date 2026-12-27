@@ -9,17 +9,17 @@ import {
 } from '@/lib/repositories/content';
 
 export async function GET(req: NextRequest) {
-  const auth = requireApiPermission(req, 'faq:manage');
+  const auth = await requireApiPermission(req, 'faq:manage');
   if (!auth.ok) return auth.response;
 
-  return NextResponse.json({ items: listFaqs() });
+  return NextResponse.json({ items: await listFaqs() });
 }
 
 export async function POST(req: NextRequest) {
   const guardError = guardMutationRequest(req);
   if (guardError) return guardError;
 
-  const auth = requireApiPermission(req, 'faq:manage');
+  const auth = await requireApiPermission(req, 'faq:manage');
   if (!auth.ok) return auth.response;
 
   const bodyResult = await readJsonBody(req);
@@ -30,8 +30,8 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: parsed.error }, { status: 400 });
   }
 
-  const created = createFaq(parsed.data);
-  recordAuditEvent({
+  const created = await createFaq(parsed.data);
+  await recordAuditEvent({
     actorUserId: auth.session.user.id,
     actorEmail: auth.session.user.email,
     action: 'admin.faq.create',

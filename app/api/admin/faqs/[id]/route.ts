@@ -17,7 +17,7 @@ export async function PATCH(
   const guardError = guardMutationRequest(req);
   if (guardError) return guardError;
 
-  const auth = requireApiPermission(req, 'faq:manage');
+  const auth = await requireApiPermission(req, 'faq:manage');
   if (!auth.ok) return auth.response;
 
   const bodyResult = await readJsonBody(req);
@@ -29,12 +29,12 @@ export async function PATCH(
   }
 
   const { id } = await context.params;
-  const updated = updateFaq(id, parsed.data);
+  const updated = await updateFaq(id, parsed.data);
   if (!updated) {
     return NextResponse.json({ error: 'FAQ not found.' }, { status: 404 });
   }
 
-  recordAuditEvent({
+  await recordAuditEvent({
     actorUserId: auth.session.user.id,
     actorEmail: auth.session.user.email,
     action: 'admin.faq.update',
@@ -54,17 +54,17 @@ export async function DELETE(
     return NextResponse.json({ error: 'Cross-origin request denied.' }, { status: 403 });
   }
 
-  const auth = requireApiPermission(req, 'faq:manage');
+  const auth = await requireApiPermission(req, 'faq:manage');
   if (!auth.ok) return auth.response;
 
   const { id } = await context.params;
-  const existing = getFaqById(id);
+  const existing = await getFaqById(id);
   if (!existing) {
     return NextResponse.json({ error: 'FAQ not found.' }, { status: 404 });
   }
 
-  deleteFaq(id);
-  recordAuditEvent({
+  await deleteFaq(id);
+  await recordAuditEvent({
     actorUserId: auth.session.user.id,
     actorEmail: auth.session.user.email,
     action: 'admin.faq.delete',

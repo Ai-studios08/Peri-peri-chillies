@@ -19,36 +19,36 @@ export { RESERVATION_STATUSES, type ReservationKind, type ReservationStatus };
 export type ReservationRecord = CustomerReservationView;
 export type { StaffReservationView };
 
-export function getReservationByIdForStaff(id: string): StaffReservationView | null {
+export async function getReservationByIdForStaff(id: string): Promise<StaffReservationView | null> {
   const db = getDb();
-  const row = db
+  const row = await db
     .prepare('SELECT * FROM reservations WHERE id = ?')
     .get(id) as Record<string, unknown> | undefined;
-  return row ? toStaffView(row) : null;
+  return row ? await toStaffView(row) : null;
 }
 
-export function getReservationByIdForCustomer(id: string): CustomerReservationView | null {
+export async function getReservationByIdForCustomer(id: string): Promise<CustomerReservationView | null> {
   const db = getDb();
-  const row = db
+  const row = await db
     .prepare('SELECT * FROM reservations WHERE id = ?')
     .get(id) as Record<string, unknown> | undefined;
-  return row ? toCustomerView(row) : null;
+  return row ? await toCustomerView(row) : null;
 }
 
-export function getReservationById(id: string): CustomerReservationView | null {
-  return getReservationByIdForCustomer(id);
+export async function getReservationById(id: string): Promise<CustomerReservationView | null> {
+  return await getReservationByIdForCustomer(id);
 }
 
-export function listReservationsForUser(userId: string, page = 1): CustomerReservationView[] {
+export async function listReservationsForUser(userId: string, page = 1): Promise<CustomerReservationView[]> {
   const db = getDb();
-  const rows = db
+  const rows = await db
     .prepare('SELECT * FROM reservations WHERE user_id = ? ORDER BY created_at DESC, id LIMIT 26 OFFSET ?')
     .all(userId, (page - 1) * 25) as Array<Record<string, unknown>>;
-  const policy = getActiveBookingPolicy(db);
-  return rows.map((r) => toCustomerView(r, policy));
+  const policy = await getActiveBookingPolicy(db);
+  return (await Promise.all(rows.map(async (r) => await toCustomerView(r, policy))));
 }
 
-export function listAllReservations(filter?: {
+export async function listAllReservations(filter?: {
   status?: string;
   search?: string;
   date?: string;
@@ -56,11 +56,11 @@ export function listAllReservations(filter?: {
   source?: string;
   page?: number;
   pageSize?: number;
-}): StaffReservationView[] {
-  return listReservationsPaginated(filter ?? {}).items;
+}): Promise<StaffReservationView[]> {
+  return (await listReservationsPaginated(filter ?? {})).items;
 }
 
-export function createReservationRecord(input: {
+export async function createReservationRecord(input: {
   userId: string | null;
   kind: ReservationKind;
   name: string;
@@ -74,8 +74,8 @@ export function createReservationRecord(input: {
   seating: string;
   arrangements?: string | null;
   notes?: string | null;
-}): CustomerReservationView {
-  return createReservationAtomically({
+}): Promise<CustomerReservationView> {
+  return (await createReservationAtomically({
     userId: input.userId,
     actorRole: input.userId ? 'customer' : 'guest',
     kind: input.kind,
@@ -90,32 +90,32 @@ export function createReservationRecord(input: {
     seating: input.seating,
     arrangements: input.arrangements,
     notes: input.notes,
-  }).reservation;
+  })).reservation;
 }
 
-export function cancelReservationForUser(
+export async function cancelReservationForUser(
   id: string,
   userId: string,
-): { ok: true; record: CustomerReservationView } | { ok: false; reason: 'not_found' | 'cannot_cancel' } {
-  const existing = getReservationByIdForCustomer(id);
+): Promise<{ ok: true; record: CustomerReservationView } | { ok: false; reason: 'not_found' | 'cannot_cancel' }> {
+  const existing = await getReservationByIdForCustomer(id);
   if (!existing || existing.userId !== userId) {
     return { ok: false, reason: 'not_found' };
   }
   try {
-    const updated = transitionReservationStatus({
+    const updated = await transitionReservationStatus({
       reservationId: id,
       targetStatus: 'cancelled',
       actorUserId: userId,
       actorRole: 'customer',
       enforceCutoff: true,
     });
-    return { ok: true, record: getReservationByIdForCustomer(updated.id)! };
+    return { ok: true, record: (await getReservationByIdForCustomer(updated.id))! };
   } catch {
     return { ok: false, reason: 'cannot_cancel' };
   }
 }
 
-export function getAdminOverviewStats(todayIST: string): {
+export async function getAdminOverviewStats(todayIST: string): Promise<{
   pendingReservations: number;
   todayReservations: number;
   upcomingGuests: number;
@@ -126,36 +126,36 @@ export function getAdminOverviewStats(todayIST: string): {
   publishedFaqs: number;
   activeUsers: number;
   failedNotifications: number;
-} {
+}> {
   const db = getDb();
-  const num = (sql: string, ...args: string[]) => {
-    const row = db.prepare(sql).get(...args) as { val: number } | undefined;
+  const num = async (sql: string, ...args: string[]) => {
+    const row = await db.prepare(sql).get(...args) as { val: number } | undefined;
     return Number(row?.val ?? 0);
   };
 
   return {
-    pendingReservations: num(
+    pendingReservations: await num(
       "SELECT COUNT(*) AS val FROM reservations WHERE status = 'pending'",
     ),
-    todayReservations: num(
+    todayReservations: await num(
       "SELECT COUNT(*) AS val FROM reservations WHERE reservation_date = ? AND status IN ('pending','confirmed')",
       todayIST,
     ),
-    upcomingGuests: num(
+    upcomingGuests: await num(
       "SELECT COALESCE(SUM(guests), 0) AS val FROM reservations WHERE reservation_date >= ? AND status IN ('pending','confirmed')",
       todayIST,
     ),
-    activeTables: num('SELECT COUNT(*) AS val FROM dining_tables WHERE is_active = 1'),
-    totalMenuItems: num('SELECT COUNT(*) AS val FROM menu_items'),
-    approvedMenuItems: num(
+    activeTables: await num('SELECT COUNT(*) AS val FROM dining_tables WHERE is_active = 1'),
+    totalMenuItems: await num('SELECT COUNT(*) AS val FROM menu_items'),
+    approvedMenuItems: await num(
       'SELECT COUNT(*) AS val FROM menu_items WHERE approved = 1 AND price_inr IS NOT NULL AND is_available = 1',
     ),
-    totalGalleryPhotos: num(
+    totalGalleryPhotos: await num(
       "SELECT COUNT(*) AS val FROM gallery_photos g JOIN media_assets m ON m.id=g.asset_id WHERE g.source_status = 'owner-approved' AND m.approval_status='approved'",
     ),
-    publishedFaqs: num('SELECT COUNT(*) AS val FROM faqs WHERE is_published = 1'),
-    activeUsers: num('SELECT COUNT(*) AS val FROM users WHERE is_active = 1'),
-    failedNotifications: num(
+    publishedFaqs: await num('SELECT COUNT(*) AS val FROM faqs WHERE is_published = 1'),
+    activeUsers: await num('SELECT COUNT(*) AS val FROM users WHERE is_active = 1'),
+    failedNotifications: await num(
       "SELECT COUNT(*) AS val FROM notification_outbox WHERE status = 'failed'",
     ),
   };

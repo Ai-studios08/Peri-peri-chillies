@@ -8,9 +8,9 @@ import {
 
 export const dynamic = 'force-dynamic';
 
-export default function robots(): MetadataRoute.Robots {
+export default async function robots(): Promise<MetadataRoute.Robots> {
   const origin = getValidatedSiteOrigin();
-  const settings = getCafeSettings();
+  const settings = await getCafeSettings();
   if (!isIndexableSite({ publicLaunchApproved: settings.publicLaunchApproved }) || !origin) {
     return {
       rules: {

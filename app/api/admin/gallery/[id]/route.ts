@@ -17,24 +17,24 @@ export async function PATCH(
   const guardError = guardMutationRequest(req);
   if (guardError) return guardError;
 
-  const auth = requireApiPermission(req, 'gallery:manage');
+  const auth = await requireApiPermission(req, 'gallery:manage');
   if (!auth.ok) return auth.response;
 
   const bodyResult = await readJsonBody(req);
   if (!bodyResult.ok) return bodyResult.response;
 
-  const parsed = validateGalleryInput(bodyResult.data);
+  const parsed = await validateGalleryInput(bodyResult.data);
   if (!parsed.ok) {
     return NextResponse.json({ error: parsed.error }, { status: 400 });
   }
 
   const { id } = await context.params;
-  const updated = updateGalleryPhoto(id, parsed.data);
+  const updated = await updateGalleryPhoto(id, parsed.data);
   if (!updated) {
     return NextResponse.json({ error: 'Gallery photo not found.' }, { status: 404 });
   }
 
-  recordAuditEvent({
+  await recordAuditEvent({
     actorUserId: auth.session.user.id,
     actorEmail: auth.session.user.email,
     action: 'admin.gallery.update',
@@ -54,17 +54,17 @@ export async function DELETE(
     return NextResponse.json({ error: 'Cross-origin request denied.' }, { status: 403 });
   }
 
-  const auth = requireApiPermission(req, 'gallery:manage');
+  const auth = await requireApiPermission(req, 'gallery:manage');
   if (!auth.ok) return auth.response;
 
   const { id } = await context.params;
-  const existing = getGalleryPhotoById(id);
+  const existing = await getGalleryPhotoById(id);
   if (!existing) {
     return NextResponse.json({ error: 'Gallery photo not found.' }, { status: 404 });
   }
 
-  deleteGalleryPhoto(id);
-  recordAuditEvent({
+  await deleteGalleryPhoto(id);
+  await recordAuditEvent({
     actorUserId: auth.session.user.id,
     actorEmail: auth.session.user.email,
     action: 'admin.gallery.delete',

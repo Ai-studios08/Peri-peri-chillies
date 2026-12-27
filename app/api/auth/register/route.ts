@@ -16,7 +16,7 @@ export async function POST(req: NextRequest) {
   if (guardError) return guardError;
 
   const ip = getClientIp(req);
-  const rl = checkRateLimit({
+  const rl = await checkRateLimit({
     key: `register:${ip}`,
     limit: 12,
     windowMs: 15 * 60 * 1000,
@@ -66,7 +66,7 @@ export async function POST(req: NextRequest) {
   }
 
   // Note: role is ALWAYS hardcoded to 'customer' in registerCustomerAccount; client role fields are ignored.
-  const created = registerCustomerAccount({ name, email, phoneE164, password });
+  const created = await registerCustomerAccount({ name, email, phoneE164, password });
   if (!created.ok) {
     return NextResponse.json(
       { error: 'An account with this email already exists. Please sign in or reset your password.' },
@@ -74,12 +74,12 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const { token, expiresAt } = createSessionRecord(
+  const { token, expiresAt } = await createSessionRecord(
     created.user.id,
     created.sessionVersion,
   );
 
-  recordAuditEvent({
+  await recordAuditEvent({
     actorUserId: created.user.id,
     actorEmail: created.user.email,
     action: 'auth.register',

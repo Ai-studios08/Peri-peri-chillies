@@ -11,7 +11,7 @@ export default async function AdminFaqsPage() {
     return null;
   }
 
-  const items = listFaqs();
+  const items = await listFaqs();
 
   return (
     <div className="space-y-6">

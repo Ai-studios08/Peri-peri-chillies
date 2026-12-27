@@ -16,21 +16,21 @@ export function getClientIp(req: NextRequest): string {
   return realIp?.trim().slice(0, 64) || 'local';
 }
 
-export function checkRateLimit(options: {
+export async function checkRateLimit(options: {
   key: string;
   limit: number;
   windowMs: number;
   nowMs?: number;
-}): RateLimitResult {
+}): Promise<RateLimitResult> {
   const { key, limit, windowMs, nowMs = Date.now() } = options;
   const db = getDb();
 
   // Opportunistic cleanup of expired buckets keeps table compact
-  db.prepare('DELETE FROM rate_limits WHERE reset_at <= ?').run(nowMs);
+  await db.prepare('DELETE FROM rate_limits WHERE reset_at <= ?').run(nowMs);
 
-  const row = db.prepare(`
+  const row = await db.prepare(`
     INSERT INTO rate_limits (key, count, reset_at) VALUES (?, 1, ?)
-    ON CONFLICT(key) DO UPDATE SET count = count + 1
+    ON CONFLICT(key) DO UPDATE SET count = rate_limits.count + 1
     RETURNING count, reset_at
   `).get(key, nowMs + windowMs) as { count: number; reset_at: number };
   return {

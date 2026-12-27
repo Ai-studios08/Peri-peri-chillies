@@ -16,8 +16,46 @@ function hashPassword(password) {
   return `scrypt$${SCRYPT_N}$${SCRYPT_R}$${SCRYPT_P}$${salt.toString('hex')}$${derived.toString('hex')}`;
 }
 
-function main() {
-  loadLocalEnv();
+async function provisionPostgres({ email, password, name, role }) {
+  const { Client } = await import('pg');
+  const config = process.env.AMPLIFY_BACKEND_BRANCH_ARN || process.env.AMPLIFY_DATABASE_HOST
+    ? await (await import('@aws-amplifygen3/db-js')).createDatabaseConnector().pgConfig()
+    : { connectionString: process.env.DATABASE_URL };
+  const client = new Client(config);
+  await client.connect();
+  try {
+    await client.query('BEGIN');
+    await client.query('SELECT id FROM cafe.cafe_settings WHERE id = 1 FOR UPDATE');
+    const now = new Date().toISOString();
+    const result = await client.query(`
+      INSERT INTO cafe.users (id, email, name, password_hash, role, is_active, session_version, created_at, updated_at)
+      VALUES ($1, $2, $3, $4, $5, 1, 1, $6, $6)
+      ON CONFLICT (email) DO UPDATE SET
+        name = excluded.name, password_hash = excluded.password_hash, role = excluded.role,
+        is_active = 1, session_version = users.session_version + 1, updated_at = excluded.updated_at
+      RETURNING id
+    `, [crypto.randomUUID(), email, name, hashPassword(password), role, now]);
+    const id = result.rows[0].id;
+    await client.query('DELETE FROM cafe.sessions WHERE user_id = $1', [id]);
+    await client.query('DELETE FROM cafe.password_resets WHERE user_id = $1', [id]);
+    await client.query(`
+      INSERT INTO cafe.audit_logs (id, actor_user_id, actor_email, action, entity_type, entity_id, summary, created_at)
+      VALUES ($1, NULL, 'cli:admin-provision', 'admin.provision', 'user', $2, $3, $4)
+    `, [crypto.randomUUID(), id, 'Provisioned active ' + role + ' account via CLI', now]);
+    await client.query('COMMIT');
+    console.log('Account ready in PostgreSQL, role=' + role);
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
+  } finally {
+    await client.end();
+  }
+}
+
+async function main() {
+  // Never reuse SQLite admin credentials for a cloud account.
+  const pg = process.env.DATABASE_URL || process.env.AMPLIFY_BACKEND_BRANCH_ARN || process.env.AMPLIFY_DATABASE_HOST;
+  if (!pg) loadLocalEnv();
   const email = (process.env.ADMIN_EMAIL || '').trim().toLowerCase();
   const password = process.env.ADMIN_PASSWORD || '';
   const name = (process.env.ADMIN_NAME || 'Cafe Admin').trim();
@@ -39,6 +77,8 @@ function main() {
     console.error('Error: ADMIN_ROLE must be admin or staff.');
     process.exit(1);
   }
+
+  if (pg) return provisionPostgres({ email, password, name, role });
 
   const { db, dbPath } = openDatabase();
   try {
@@ -95,4 +135,7 @@ function main() {
   }
 }
 
-main();
+main().catch(error => {
+  console.error('Provisioning failed:', error.code || error.name);
+  process.exitCode = 1;
+});

@@ -4,12 +4,12 @@ import { requireApiPermission } from '@/lib/auth/session';
 import { getActiveBookingPolicy, listServiceHours } from '@/lib/booking/inventory';
 
 export async function GET(req: NextRequest) {
-  const auth = requireApiPermission(req, 'settings:manage');
+  const auth = await requireApiPermission(req, 'settings:manage');
   if (!auth.ok) return auth.response;
 
   return NextResponse.json({
-    policy: getActiveBookingPolicy(),
-    serviceHours: listServiceHours(),
+    policy: await getActiveBookingPolicy(),
+    serviceHours: await listServiceHours(),
   });
 }
 

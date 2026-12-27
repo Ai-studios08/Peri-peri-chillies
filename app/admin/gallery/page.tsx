@@ -25,8 +25,8 @@ export default async function AdminGalleryPage() {
       </header>
 
       <GalleryManager
-        initialItems={listAllGalleryPhotos()}
-        initialAssets={listMediaAssets()}
+        initialItems={await listAllGalleryPhotos()}
+        initialAssets={await listMediaAssets()}
       />
     </div>
   );
