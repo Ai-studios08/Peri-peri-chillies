@@ -8,8 +8,8 @@ const nextConfig: NextConfig = {
   // Amplify omits Next's own sharp package. Trace the application's separate npm alias
   // and the native image libraries used by the server-side upload handlers.
   outputFileTracingIncludes: {
-    '/api/**/media*': ['./node_modules/cafe-image-engine/**/*', './node_modules/@img/**/*'],
-    '/api/**/media/**': ['./node_modules/cafe-image-engine/**/*', './node_modules/@img/**/*'],
+    '/api/**/media*': ['./node_modules/cafe-image-engine/**/*', './node_modules/@cafe-native/**/*'],
+    '/api/**/media/**': ['./node_modules/cafe-image-engine/**/*', './node_modules/@cafe-native/**/*'],
   },
   serverExternalPackages: ['node:sqlite', 'sharp', 'cafe-image-engine', 'pg', '@aws-amplifygen3/db-js', '@aws-sdk/client-s3'],
   images: {

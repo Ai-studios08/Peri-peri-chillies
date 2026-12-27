@@ -10,7 +10,7 @@ Use the repository root, Next.js server rendering, Node.js 22.15 or later, npm c
 4. Use NEXT_PUBLIC_SITE_URL for the confirmed HTTPS origin. Same-host requests work by default. Set ALLOWED_ORIGINS only for trusted additional origins. Keep secure cookies enabled in production. Never enable the local mailbox on AWS. Configure SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS and EMAIL_FROM as server variables before relying on mail or password reset. Run the queue from the authenticated admin console or use a protected outbox worker.
 5. Redeploy after integration or environment changes. Verify /, /menu, /reservation, /api/availability and /login. Anonymous requests to /api/admin/overview must be rejected. Inspect runtime logs if a route fails. An old deployment URL stays tied to its old build.
 
-Image processing imports Sharp through the cafe-image-engine npm alias. Keep its version aligned with Sharp. Amplify omitted the package named sharp from the Next.js runtime. Check /api/media/missing for HTTP 404 and anonymous /api/admin/media for HTTP 401 after release.
+Image processing imports Sharp through the cafe-image-engine npm alias. Keep its version aligned with Sharp. The build stages native libraries under @cafe-native because OpenNext omits sharp and @img packages from the Next.js runtime. Run npm run build so the image processor self-check executes. Check /api/media/missing for HTTP 404 and anonymous /api/admin/media for HTTP 401 after release.
 
 ## Fresh launch
 
