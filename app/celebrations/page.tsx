@@ -14,7 +14,7 @@ export const dynamic = 'force-dynamic';
 export const metadata: Metadata = buildPageMetadata({
   title: 'Celebrations & Group Enquiries',
   description:
-    'Enquire online or via WhatsApp for birthdays, anniversaries, kitty parties, and small group gatherings at Perii Chillies – Ashiyana.',
+    'Enquire online for birthdays, anniversaries, kitty parties, and small group gatherings at Perii Chillies – Ashiyana.',
   path: '/celebrations',
 });
 
@@ -52,7 +52,7 @@ export default async function CelebrationsPage() {
               Good times deserve good food.
             </h1>
             <p className="mt-3 text-base leading-relaxed text-muted sm:text-lg">
-              Enquire online or via WhatsApp for birthdays, kitty parties, anniversaries, and casual reunions. Check your receipt for confirmation or next steps.
+              Enquire online for birthdays, kitty parties, anniversaries, and casual reunions. Check your receipt for confirmation or next steps.
             </p>
           </div>
           <div className="overflow-hidden rounded-2xl border border-border bg-warm-white shadow-md">

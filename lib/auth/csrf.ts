@@ -63,5 +63,5 @@ export function isAllowedRequestOrigin(req: NextRequest): boolean {
 
 export function isJsonContentType(req: NextRequest): boolean {
   const contentType = req.headers.get('content-type') || '';
-  return contentType.toLowerCase().includes('application/json');
+  return contentType.split(';', 1)[0].trim().toLowerCase() === 'application/json';
 }

@@ -139,73 +139,70 @@ export function ReservationForm({
       className="@container min-w-0 space-y-5 rounded-2xl border border-border bg-warm-white p-4 shadow-md sm:space-y-6 sm:p-6 xl:p-8"
     >
       {/* Explicit Booking Channel Selector */}
-      <fieldset className="min-w-0 space-y-2.5">
-        <legend className="text-xs font-bold tracking-[0.14em] text-coffee uppercase">
-          Choose how to book
-        </legend>
-        <div className="grid grid-cols-1 gap-2.5 @md:grid-cols-2">
-          <button
-            type="button"
-            onClick={() => {
-              setChannel('online');
-              resetReview();
-            }}
-            aria-pressed={channel === 'online'}
-            className={`flex min-h-[56px] flex-col items-start rounded-xl border p-3.5 text-left transition ${
-              channel === 'online'
-                ? 'border-chilli bg-chilli/5 ring-1 ring-chilli'
-                : 'border-border bg-cream/35 hover:border-coffee/40'
-            }`}
-          >
-            <span className="text-sm font-bold text-charcoal">Book online</span>
-            <span className="mt-0.5 text-xs text-muted">
-              Finish directly here — no WhatsApp required.
-            </span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              setChannel('whatsapp');
-              resetReview();
-            }}
-            aria-pressed={channel === 'whatsapp'}
-            className={`flex min-h-[56px] flex-col items-start rounded-xl border p-3.5 text-left transition ${
-              channel === 'whatsapp'
-                ? 'border-whatsapp bg-whatsapp/8 ring-1 ring-whatsapp'
-                : 'border-border bg-cream/35 hover:border-coffee/40'
-            }`}
-          >
-            <span className="flex items-center gap-1.5 text-sm font-bold text-charcoal">
-              <MessageCircle className="h-4 w-4 text-whatsapp" aria-hidden="true" />
-              <span>Book via WhatsApp</span>
-            </span>
-            <span className="mt-0.5 text-xs text-muted">
-              Save a reference, then choose whether to send a message.
-            </span>
-          </button>
-        </div>
-
-        {channel === 'whatsapp' && directWa && (
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-whatsapp/30 bg-whatsapp/5 px-3.5 py-2.5 text-xs text-charcoal">
-            <span>Prefer to just ask a question without saving a booking?</span>
-            <a
-              href={directWa}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="font-bold text-whatsapp-dark underline"
+      {cafeInfo?.directWhatsappUrl && (
+        <fieldset className="min-w-0 space-y-2.5">
+          <legend className="text-xs font-bold tracking-[0.14em] text-coffee uppercase">
+            Choose how to book
+          </legend>
+          <div className="grid grid-cols-1 gap-2.5 @md:grid-cols-2">
+            <button
+              type="button"
+              onClick={() => {
+                setChannel('online');
+                resetReview();
+              }}
+              aria-pressed={channel === 'online'}
+              className={`flex min-h-[56px] flex-col items-start rounded-xl border p-3.5 text-left transition ${
+                channel === 'online'
+                  ? 'border-chilli bg-chilli/5 ring-1 ring-chilli'
+                  : 'border-border bg-cream/35 hover:border-coffee/40'
+              }`}
             >
-              Chat directly on WhatsApp
-            </a>
-          </div>
-        )}
+              <span className="text-sm font-bold text-charcoal">Book online</span>
+              <span className="mt-0.5 text-xs text-muted">
+                Finish directly here — no WhatsApp required.
+              </span>
+            </button>
 
-        {channel === 'whatsapp' && !cafeInfo?.whatsappConfirmed && (
-          <p className="rounded-xl border border-paprika/40 bg-paprika/10 px-3.5 py-2.5 text-xs text-[#7D2E0A]">
-            WhatsApp chat destination is not yet confirmed by the cafe owner. You can still submit your request here to save a reference and call {phoneDisplay}.
-          </p>
-        )}
-      </fieldset>
+            <button
+              type="button"
+              onClick={() => {
+                setChannel('whatsapp');
+                resetReview();
+              }}
+              aria-pressed={channel === 'whatsapp'}
+              className={`flex min-h-[56px] flex-col items-start rounded-xl border p-3.5 text-left transition ${
+                channel === 'whatsapp'
+                  ? 'border-whatsapp bg-whatsapp/8 ring-1 ring-whatsapp'
+                  : 'border-border bg-cream/35 hover:border-coffee/40'
+              }`}
+            >
+              <span className="flex items-center gap-1.5 text-sm font-bold text-charcoal">
+                <MessageCircle className="h-4 w-4 text-whatsapp" aria-hidden="true" />
+                <span>Book via WhatsApp</span>
+              </span>
+              <span className="mt-0.5 text-xs text-muted">
+                Save a reference, then choose whether to send a message.
+              </span>
+            </button>
+          </div>
+
+          {channel === 'whatsapp' && directWa && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-whatsapp/30 bg-whatsapp/5 px-3.5 py-2.5 text-xs text-charcoal">
+              <span>Prefer to just ask a question without saving a booking?</span>
+              <a
+                href={directWa}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="font-bold text-whatsapp-dark underline"
+              >
+                Chat directly on WhatsApp
+              </a>
+            </div>
+          )}
+
+        </fieldset>
+      )}
 
       {submitError && (
         <div

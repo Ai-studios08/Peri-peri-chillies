@@ -11,7 +11,7 @@ export const dynamic = 'force-dynamic';
 export const metadata: Metadata = buildPageMetadata({
   title: 'Food & Drinks Menu',
   description:
-    'Browse the published dine-in menu for Perii Chillies – Ashiyana, Lucknow.',
+    'Browse the dine-in menu for Perii Chillies – Ashiyana, Lucknow.',
   path: '/menu',
 });
 
@@ -23,7 +23,7 @@ export default async function MenuPage() {
     <div className="site-shell page-space space-y-[var(--layout-gap)]">
       <header className="max-w-3xl">
         <p className="text-xs font-bold tracking-[0.16em] text-chilli uppercase">
-          Dine-in Digital Menu
+          Dine-in Menu
         </p>
         <h1 className="page-title mt-2">
           Find your next favourite.
@@ -39,7 +39,7 @@ export default async function MenuPage() {
         menuPdfUrl={settings.menuPdfUrl}
       />
 
-      <section className="flex flex-col items-start justify-between gap-5 rounded-2xl border border-border bg-warm-white p-5 sm:p-8 md:flex-row md:items-center">
+      {items.length > 0 && <section className="flex flex-col items-start justify-between gap-5 rounded-2xl border border-border bg-warm-white p-5 sm:p-8 md:flex-row md:items-center">
         <div>
           <h2 className="font-display text-2xl font-bold text-charcoal">
             Ready to visit Perii Chillies – Ashiyana?
@@ -64,7 +64,7 @@ export default async function MenuPage() {
             <span>Call Cafe</span>
           </a>
         </div>
-      </section>
+      </section>}
     </div>
   );
 }

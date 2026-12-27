@@ -108,42 +108,39 @@ export function CelebrationForm({
       noValidate
       className="@container min-w-0 space-y-5 rounded-2xl border border-border bg-warm-white p-4 shadow-md sm:p-6 xl:p-8"
     >
-      <fieldset className="min-w-0 space-y-2">
-        <legend className="text-xs font-bold tracking-[0.14em] text-coffee uppercase">
-          Choose enquiry channel
-        </legend>
-        <div className="grid grid-cols-1 gap-2 @md:grid-cols-2">
-          <button
-            type="button"
-            aria-pressed={channel === 'online'}
-            onClick={() => setChannel('online')}
-            className={`min-h-[48px] rounded-xl border px-4 py-2.5 text-left text-sm font-bold ${
-              channel === 'online'
-                ? 'border-chilli bg-chilli/5 text-chilli ring-1 ring-chilli'
-                : 'border-border bg-cream/35 text-charcoal'
-            }`}
-          >
-            Enquire online
-          </button>
-          <button
-            type="button"
-            aria-pressed={channel === 'whatsapp'}
-            onClick={() => setChannel('whatsapp')}
-            className={`min-h-[48px] rounded-xl border px-4 py-2.5 text-left text-sm font-bold ${
-              channel === 'whatsapp'
-                ? 'border-whatsapp bg-whatsapp/8 text-whatsapp-dark ring-1 ring-whatsapp'
-                : 'border-border bg-cream/35 text-charcoal'
-            }`}
-          >
-            Enquire via WhatsApp
-          </button>
-        </div>
-        {channel === 'whatsapp' && !cafeInfo?.whatsappConfirmed && (
-          <p className="rounded-xl border border-paprika/40 bg-paprika/10 px-3.5 py-2.5 text-sm text-[#7D2E0A]">
-            WhatsApp chat is currently unavailable. Save a request here or call {phoneDisplay}.
-          </p>
-        )}
-      </fieldset>
+      {cafeInfo?.directWhatsappUrl && (
+        <fieldset className="min-w-0 space-y-2">
+          <legend className="text-xs font-bold tracking-[0.14em] text-coffee uppercase">
+            Choose enquiry channel
+          </legend>
+          <div className="grid grid-cols-1 gap-2 @md:grid-cols-2">
+            <button
+              type="button"
+              aria-pressed={channel === 'online'}
+              onClick={() => setChannel('online')}
+              className={`min-h-[48px] rounded-xl border px-4 py-2.5 text-left text-sm font-bold ${
+                channel === 'online'
+                  ? 'border-chilli bg-chilli/5 text-chilli ring-1 ring-chilli'
+                  : 'border-border bg-cream/35 text-charcoal'
+              }`}
+            >
+              Enquire online
+            </button>
+            <button
+              type="button"
+              aria-pressed={channel === 'whatsapp'}
+              onClick={() => setChannel('whatsapp')}
+              className={`min-h-[48px] rounded-xl border px-4 py-2.5 text-left text-sm font-bold ${
+                channel === 'whatsapp'
+                  ? 'border-whatsapp bg-whatsapp/8 text-whatsapp-dark ring-1 ring-whatsapp'
+                  : 'border-border bg-cream/35 text-charcoal'
+              }`}
+            >
+              Enquire via WhatsApp
+            </button>
+          </div>
+        </fieldset>
+      )}
 
       {submitError && (
         <p id={`${formId}-error`} tabIndex={-1} role="alert" className="flex scroll-mt-28 items-start gap-2 rounded-xl border border-chilli/30 bg-chilli/5 px-3.5 py-2.5 text-sm text-chilli">
